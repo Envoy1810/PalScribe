@@ -159,6 +159,8 @@ export interface PlanPal {
   kind: "owned" | "wild" | "bred";
   species: string;
   gender: "male" | "female" | null;
+  gender_flexible: boolean; // this pal and its partner just need opposite genders, either way round
+  gender_partner: string | null;
   passives: string[];
   junk: number;
   pal: Pal | null;
@@ -314,3 +316,88 @@ export async function setSaveFolder(path: string | null): Promise<SaveFolder> {
   }
   return res.json() as Promise<SaveFolder>;
 }
+
+export interface PalStats {
+  baseHp: number;
+  baseAttack: number;
+  baseDefense: number;
+  baseWorkSpeed: number;
+  trustHp: number;
+  trustAttack: number;
+  trustDefense: number;
+  trustWorkSpeed: number;
+  stamina: number;
+  slowWalkSpeed: number;
+  walkSpeed: number;
+  runSpeed: number;
+  rideSprintSpeed: number;
+  transportSpeed: number;
+  swimSpeed: number;
+  swimDashSpeed: number;
+  expRatio: number;
+  maxHpRate: number;
+  receiveDamageRate: number;
+  inflictDamageRate: number;
+  captureRate: number;
+}
+
+/** One pal's reference entry: wiki data (CC BY-SA 4.0) plus breeding info. */
+export interface DexEntry {
+  code: string;
+  name: string;
+  dex: number | null;
+  variant: boolean;
+  dex_label: string;
+  can_breed: boolean;
+  rarity: number | null;
+  breeding_power: number | null;
+  male_probability: number | null;
+  wild_levels: [number, number] | null;
+  elements: string[];
+  size: string;
+  nocturnal: boolean;
+  hunger: number | null;
+  sell_price: number | null;
+  gear: string;
+  egg: string;
+  partner: {
+    name: string;
+    description: string;
+    type: string;
+    scale: { effect: string; target: string; values: (string | null)[] }[];
+  };
+  work: Record<string, number>;
+  passives: string[];
+  active: { name: string; level: number; element: string; power: number | null; cooldown: number | null }[];
+  stats: PalStats | null;
+  alpha_stats: PalStats | null;
+  wiki_page: string;
+  has_wiki_data: boolean;
+}
+
+export const useEncyclopedia = () =>
+  useQuery({ queryKey: ["encyclopedia"], queryFn: () => get<DexEntry[]>("/api/encyclopedia"), staleTime: Infinity });
+
+export const useParents = (code: string) =>
+  useQuery({
+    queryKey: ["parents", code],
+    queryFn: () => get<{ a: string; b: string; genders: [string, string] | null }[]>(`/api/encyclopedia/${code}/parents`),
+    staleTime: Infinity,
+  });
+
+export const useWikiSearch = (q: string) =>
+  useQuery({
+    queryKey: ["wiki-search", q],
+    queryFn: () => get<{ title: string; url: string }[]>(`/api/wiki/search?q=${encodeURIComponent(q)}`),
+    enabled: q.trim().length > 0,
+    staleTime: 5 * 60_000,
+    retry: 0,
+  });
+
+export const useWikiPage = (title: string) =>
+  useQuery({
+    queryKey: ["wiki-page", title],
+    queryFn: () => get<{ title: string; html: string; url: string }>(`/api/wiki/page?title=${encodeURIComponent(title)}`),
+    staleTime: 30 * 60_000,
+    retry: 0,
+  });

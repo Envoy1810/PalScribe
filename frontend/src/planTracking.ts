@@ -81,7 +81,7 @@ export function candidatePals(pals: Pal[] | undefined, eggs: Egg[] | undefined):
 /** Does `pal` satisfy a plan node: same species, all its wanted passives, no more junk, right gender. */
 export function matchesNode(pal: Pal, node: PlanPal, wanted: string[]): boolean {
   if (pal.species.toLowerCase() !== node.species.toLowerCase()) return false;
-  if (node.gender && pal.gender && pal.gender !== node.gender) return false;
+  if (node.gender && !node.gender_flexible && pal.gender && pal.gender !== node.gender) return false;
   const have = new Set(pal.passives.map((p) => p.toLowerCase()));
   if (!node.passives.every((p) => have.has(p.toLowerCase()))) return false;
   const wantedSet = new Set(wanted.map((w) => w.toLowerCase()));

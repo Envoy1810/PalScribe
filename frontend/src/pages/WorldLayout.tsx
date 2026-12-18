@@ -61,6 +61,12 @@ export function WorldLayout() {
             <NavLink to={`/w/${worldId}/players`} className={tab}>
               Players
             </NavLink>
+            <NavLink to={`/w/${worldId}/dex`} className={tab}>
+              Paldeck
+            </NavLink>
+            <NavLink to={`/w/${worldId}/wiki`} className={tab}>
+              Wiki
+            </NavLink>
           </nav>
         </div>
       </header>

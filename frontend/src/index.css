@@ -50,3 +50,25 @@ body {
   color: transparent;
   font-weight: 600;
 }
+
+/* Wiki pages shown in the Wiki tab (HTML from palworld.wiki.gg's API). */
+.wiki-content { font-size: 0.875rem; line-height: 1.6; color: var(--color-ink-300, #c3ccd6); overflow-wrap: anywhere; }
+.wiki-content a { color: var(--color-pal-400, #2dd4b4); }
+.wiki-content a:hover { text-decoration: underline; }
+.wiki-content h2 { margin: 1.5rem 0 0.5rem; padding-bottom: 0.25rem; border-bottom: 1px solid #263140; font-size: 1.25rem; font-weight: 600; color: #e6edf3; }
+.wiki-content h3 { margin: 1.1rem 0 0.4rem; font-size: 1.05rem; font-weight: 600; color: #e6edf3; }
+.wiki-content h4 { margin: 0.9rem 0 0.3rem; font-weight: 600; }
+.wiki-content p { margin: 0.5rem 0; }
+.wiki-content ul { list-style: disc; padding-left: 1.4rem; margin: 0.5rem 0; }
+.wiki-content ol { list-style: decimal; padding-left: 1.4rem; margin: 0.5rem 0; }
+.wiki-content table { border-collapse: collapse; margin: 0.75rem 0; max-width: 100%; display: block; overflow-x: auto; }
+.wiki-content th, .wiki-content td { border: 1px solid #263140; padding: 0.3rem 0.5rem; vertical-align: top; }
+.wiki-content th { background: #151c25; color: #e6edf3; font-weight: 600; }
+.wiki-content img { display: inline-block; max-width: 100%; height: auto; vertical-align: middle; }
+.wiki-content blockquote { border-left: 3px solid #263140; padding-left: 0.75rem; color: #8a96a3; }
+.wiki-content .mw-empty-elt, .wiki-content .navbox, .wiki-content .noprint, .wiki-content .mw-editsection { display: none; }
+.wiki-content .infobox, .wiki-content .pal-infobox, .wiki-content aside { float: right; clear: right; margin: 0 0 1rem 1rem; max-width: 22rem; }
+.wiki-content .tabber__header, .wiki-content .wds-tabs { display: none; }
+.wiki-content article.tabber__panel::before { content: attr(data-mw-tabber-title) attr(title); display: block; margin-top: 0.75rem; font-weight: 600; color: #e6edf3; }
+/* The wiki's pal infobox needs the wiki's own scripts/CSS; the Paldeck tab shows the same data. */
+.wiki-content .druid-infobox, .wiki-content .ext-datamaps-container { display: none; }

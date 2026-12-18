@@ -11,6 +11,7 @@ import logging
 import threading
 import time
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -24,6 +25,7 @@ from pydantic import BaseModel
 from palscribe.breeding.plan import BreedPlan, BreedRequest, to_plan
 from palscribe.breeding.solver import SolveOptions, solve
 from palscribe.gamedata import gamedata
+from palscribe.gamedata.encyclopedia import encyclopedia, parents
 from palscribe.history import Changes, History, SnapshotSummary
 from palscribe.store import Store
 from palscribe.model.extract import build_world, v
@@ -336,6 +338,92 @@ def put_document(name: str, value: object = Body(...)) -> dict:
         raise HTTPException(404, f"unknown document {name!r}") from None
     return {"ok": True}
 
+
+
+
+# --- Encyclopedia and wiki --------------------------------------------------
+
+WIKI = "https://palworld.wiki.gg"
+
+
+@app.get("/api/encyclopedia")
+def get_encyclopedia() -> list[dict]:
+    """Reference data for every pal (wiki data joined with the breeding species list)."""
+    return encyclopedia()
+
+
+@app.get("/api/encyclopedia/{code}/parents")
+def get_parents(code: str) -> list[dict]:
+    """Every species pair that breeds into this pal."""
+    return parents(code)
+
+
+@app.get("/api/wiki/search")
+def wiki_search(q: str = Query(..., min_length=1, max_length=100)) -> list[dict]:
+    """Title suggestions from the Palworld Wiki. Needs internet."""
+    import urllib.parse
+    import urllib.request
+
+    url = f"{WIKI}/api.php?" + urllib.parse.urlencode(
+        {"action": "opensearch", "search": q, "limit": "10", "namespace": "0", "format": "json"}
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": "PalScribe/0.1 (local Palworld companion app)"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            _, titles, _, urls = json.load(r)
+    except Exception as e:  # noqa: BLE001 - offline, DNS, wiki down
+        raise HTTPException(502, f"Couldn't reach the Palworld Wiki: {e}") from None
+    return [{"title": t, "url": u} for t, u in zip(titles, urls)]
+
+
+def _wiki_get(params: dict) -> dict:
+    import urllib.parse
+    import urllib.request
+
+    req = urllib.request.Request(
+        f"{WIKI}/api.php?" + urllib.parse.urlencode({**params, "format": "json", "formatversion": "2"}),
+        headers={"User-Agent": "PalScribe/0.1 (local Palworld companion app)"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.load(r)
+    except Exception as e:  # noqa: BLE001 - offline, DNS, wiki down
+        raise HTTPException(502, f"Couldn't reach the Palworld Wiki: {e}") from None
+
+
+def _clean_wiki_html(html: str) -> str:
+    """The wiki can't be framed (X-Frame-Options), so its parsed HTML is shown in the app.
+    Strip anything executable and make links and images absolute."""
+    import re
+
+    html = re.sub(r"(?is)<(script|style|iframe|object|embed|form)\b.*?</\1\s*>", "", html)
+    html = re.sub(r"(?is)<(script|iframe|object|embed|link|meta|base)\b[^>]*/?>", "", html)
+    html = re.sub(r"(?i)\s+on[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", "", html)
+    html = re.sub(r"(?i)(href|src)\s*=\s*([\"'])\s*javascript:[^\"']*\2", r'\1="#"', html)
+    html = re.sub(r'(?i)(src|srcset)="/', f'\\1="{WIKI}/', html)
+    html = re.sub(r'(?i),\s*/images/', f", {WIKI}/images/", html)  # extra srcset entries
+    return html
+
+
+@lru_cache(maxsize=64)
+def _wiki_page(title: str) -> dict:
+    data = _wiki_get(
+        {"action": "parse", "page": title, "prop": "text|displaytitle", "redirects": "1", "disableeditsection": "1", "disabletoc": "1"}
+    )
+    if "error" in data:
+        raise HTTPException(404, data["error"].get("info", "Page not found"))
+    parse = data["parse"]
+    return {
+        "title": parse["title"],
+        "html": _clean_wiki_html(parse["text"]),
+        "url": f"{WIKI}/wiki/{parse['title'].replace(' ', '_')}",
+    }
+
+
+@app.get("/api/wiki/page")
+def wiki_page(title: str = Query(..., min_length=1, max_length=200)) -> dict:
+    """A wiki page's content as cleaned HTML. Needs internet."""
+    return _wiki_page(title.replace("_", " ").strip())
 
 
 # --- Settings: where to look for saves ------------------------------------

@@ -257,6 +257,7 @@ def solve(
     owned_done: list[tuple[int, frozenset[str]]] = []  # (index in done, junk set)
     goal: Node | None = None
     goal_cost = INF
+    goal_node: Node | None = None  # cheapest goal pushed so far (may not be popped yet)
     pairs = 0
     reason = None
     max_j = max(opt.max_intermediate_junk, opt.max_final_junk)
@@ -269,6 +270,9 @@ def solve(
             goal = x
             break
         if cost >= goal_cost:
+            # Nothing left can beat the goal already found. Take it even if a node with
+            # the same cost came off the heap first (ties are common with many owned pals).
+            goal = best.get(key_of(goal_node)) or goal_node
             break
         if len(done) >= opt.max_nodes:
             reason = "Search limit reached"
@@ -330,7 +334,8 @@ def solve(
                     probability=float(p[i]), parents=(x, y), parent_genders=(gx, gy),
                 )
                 if push(ch) and is_goal(ch):
-                    goal_cost = min(goal_cost, ch.cost)
+                    if ch.cost < goal_cost:
+                        goal_cost, goal_node = ch.cost, ch
         # Gender-specific recipes have no entry in the child table.
         for i in np.nonzero(c < 0)[0]:
             _pair_gendered(x, done[i], gd, opt, push, steps_list)

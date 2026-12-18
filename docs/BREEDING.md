@@ -40,6 +40,9 @@ The test case is one player's pals from a real save (681 pals, base workers incl
 
 - **Passive sets.** The planner offers preset sets (`src/passiveSets.tsx`) based on common Palworld 1.0 builds: work speed, low-upkeep worker, party attacker, boss fighter, flying and ground mount. Sets the user saves go to `~/.palscribe/store/passive_sets.json`.
 
+- **Swappable genders.** When neither parent of a step has a fixed gender (both are bred or caught) and the recipe doesn't depend on gender, any male + female pair works. The plan marks both with `gender_flexible` and the partner's species. The planner shows ⚥, "opposite gender to X" and ⇄ instead of "must be male/female", and step tracking accepts either gender. The cost still assumes the cheaper of the two assignments.
+- **Ties at the goal.** When the cheapest goal has already been pushed, the search stops at the first node that costs as much, and returns that goal even if a tied node came off the heap first. Before this fix, using everyone's pals could return "no path" where one player's pals found one.
+
 ## Not modelled yet
 - IVs
 - Breeding items: cakes, mutation

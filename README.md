@@ -14,6 +14,8 @@ PalScribe only **reads** saves. It works on a copy of the files and never writes
   - Keep several chains active at once. The Chains tab shows each one's progress, and steps tick off by themselves when the result shows up in your save.
 - **Eggs:** eggs from the breeding farm already know their hatchling's passives, IVs and moves, so PalScribe shows them before you hatch.
 - **Paldeck:** capture counts for every species up to 10, with the capture bonus marked at 5.
+- **Pal encyclopedia:** every pal, caught or not, on one page each: elements, partner skill with its values at each level (e.g. 30% / 40% / 50% / 60% / 80%), work suitability, active skills, stats with alpha values, and which parent pairs breed it. A **Breed this pal** button opens the planner.
+- **Wiki:** search the Palworld Wiki and read its pages inside the app (needs internet).
 - **Live and history:**
   - Pages refresh when the game saves.
   - Each save gets a snapshot, so you can see new catches, level-ups and releases.
@@ -71,6 +73,7 @@ Everything PalScribe saves (history snapshots, active chains, passive sets) stay
 ## Credits
 
 - Game data (species, passives, moves and the breeding table), plus the breeding mechanics research, come from [Pal Calc](https://github.com/tylercamp/palcalc) by Tyler Camp (MIT licence; see `backend/src/palscribe/gamedata/data/PALCALC-LICENSE.txt`).
+- Pal reference data (elements, partner skills, stats, skills) and the Wiki tab's pages come from the [Palworld Wiki](https://palworld.wiki.gg/), licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The downloaded data in `backend/src/palscribe/gamedata/data/wiki_pals.json` stays under that licence (see `WIKI-LICENSE.txt`).
 - Save parsing uses [palworld-save-tools](https://github.com/cheahjs/palworld-save-tools) and [pyooz](https://pypi.org/project/pyooz/).
 
 PalScribe is a fan project. It isn't affiliated with Pocketpair.

@@ -16,6 +16,13 @@ export function setGameData(gd: GameData) {
 export const speciesInfo = (code: string) => speciesByCode.get(code.toLowerCase());
 export const passiveInfo = (code: string) => passivesByCode.get(code.toLowerCase());
 
+/** Passive code from its English name (the wiki lists passives by name). */
+export function passiveCodeByName(name: string): string | undefined {
+  const n = name.trim().toLowerCase();
+  for (const p of passivesByCode.values()) if (p.name.toLowerCase() === n) return p.code;
+  return undefined;
+}
+
 /** "SheepBall" -> "Lamball"; unknown codes are humanised ("Male_People02" -> "Male (People02)"). */
 export function speciesLabel(code: string): string {
   const known = speciesInfo(code);

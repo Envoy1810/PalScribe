@@ -417,7 +417,13 @@ export function PlanView({
                   </div>
                   <div className="mt-2 grid items-center gap-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
                     <PalCard node={a} worldId={worldId} stepOf={stepOf} wanted={plan.passives} />
-                    <span className="text-center text-ink-600">×</span>
+                    {a.gender_flexible ? (
+                      <span className="text-center text-pal-400" title="Genders can be swapped: any male + female pair works">
+                        ⇄
+                      </span>
+                    ) : (
+                      <span className="text-center text-ink-600">×</span>
+                    )}
                     <PalCard node={b} worldId={worldId} stepOf={stepOf} wanted={plan.passives} />
                     <span className="text-center text-ink-600">→</span>
                     <PalCard node={child} worldId={worldId} stepOf={stepOf} wanted={plan.passives} result />
@@ -490,7 +496,13 @@ function PalCard({
         </CornerBadge>
       )}
       <div className="flex items-center gap-1.5">
-        <GenderIcon g={node.gender} />
+        {node.gender_flexible ? (
+          <span className="text-xs text-ink-400" title={`Either gender, as long as it's the opposite of ${speciesLabel(node.gender_partner ?? "")}`}>
+            ⚥
+          </span>
+        ) : (
+          <GenderIcon g={node.gender} />
+        )}
         {pal ? (
           <Link to={`/w/${worldId}/pals?pal=${pal.instance_id}`} className="truncate font-medium hover:text-pal-400">
             {title}
@@ -513,7 +525,8 @@ function PalCard({
         )}
         {node.kind === "bred" && !result && `From step ${stepOf.get(node.id)}`}
         {node.kind === "bred" && result && (node.junk ? `Keep a child with these passives and ${node.junk} other` : "Keep a child with exactly these passives")}
-        {node.gender && node.kind !== "owned" && ` · must be ${node.gender}`}
+        {node.gender && node.kind !== "owned" &&
+          (node.gender_flexible ? ` · opposite gender to ${speciesLabel(node.gender_partner ?? "")}` : ` · must be ${node.gender}`)}
       </div>
       <div className="mt-1 flex flex-wrap gap-1">
         {node.passives.map((p) => (

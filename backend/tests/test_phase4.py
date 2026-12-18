@@ -89,3 +89,12 @@ def test_save_folder_setting(tmp_path, monkeypatch):
     r = c.put("/api/settings/save-folder", json={"path": str(tmp_path / "saves")}).json()
     assert r["custom"] and r["worlds"] == 1 and r["save_root"].endswith("saves")
     assert not c.put("/api/settings/save-folder", json={"path": None}).json()["custom"]
+
+
+def test_wiki_html_is_cleaned():
+    from palscribe.api.app import _clean_wiki_html
+
+    html = '<p onclick="x()">Hi<script>alert(1)</script></p><img src="/images/a.png" srcset="/images/a.png 1.5x, /images/b.png 2x"><a href="javascript:evil()">x</a><iframe src="https://e"></iframe>'
+    out = _clean_wiki_html(html)
+    assert "script" not in out and "onclick" not in out and "iframe" not in out and "javascript:" not in out
+    assert 'src="https://palworld.wiki.gg/images/a.png"' in out and "https://palworld.wiki.gg/images/b.png" in out

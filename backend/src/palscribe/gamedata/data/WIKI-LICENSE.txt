@@ -1,0 +1,7 @@
+wiki_pals.json is derived from the Palworld Wiki (https://palworld.wiki.gg/),
+downloaded through its Cargo API on 2026-12-19 by scripts/build_wikidata.py.
+
+Wiki content is licensed under the Creative Commons Attribution-ShareAlike 4.0
+International licence (https://creativecommons.org/licenses/by-sa/4.0/).
+This file is an adaptation and is shared under the same licence.
+Palworld and its data are (c) Pocketpair, Inc.

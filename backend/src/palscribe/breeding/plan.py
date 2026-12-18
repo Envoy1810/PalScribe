@@ -28,6 +28,11 @@ class PlanPal(BaseModel):
     kind: Literal["owned", "wild", "bred"]
     species: str
     gender: str | None = Field(description="owned: actual gender; else the gender this step needs, if any")
+    gender_flexible: bool = Field(
+        default=False,
+        description="True when this pal and its breeding partner just need opposite genders (either way round)",
+    )
+    gender_partner: str | None = Field(default=None, description="the partner's species when gender_flexible")
     passives: list[str] = Field(description="wanted passives this pal carries")
     junk: int = Field(description="number of unwanted passives")
     pal: Pal | None = None
@@ -79,6 +84,15 @@ def to_plan(result: SolveResult, target: str, wanted: list[str], gd: GameData) -
             a, b = n.parents
             ga, gb = n.parent_genders
             parents = [walk(a, ga), walk(b, gb)]
+            # Neither gender is fixed (both bred or caught) and the recipe isn't gender-specific:
+            # any male + female pair works, so the genders shown can be swapped.
+            if (
+                a.kind != "owned"
+                and b.kind != "owned"
+                and (a.species, b.species) not in gd.gendered_pairs
+            ):
+                parents[0] = parents[0].model_copy(update={"gender_flexible": True, "gender_partner": gd.species[b.species].code})
+                parents[1] = parents[1].model_copy(update={"gender_flexible": True, "gender_partner": gd.species[a.species].code})
         node = PlanPal(
             id=len(ids) + 1,
             kind=n.kind,  # type: ignore[arg-type]

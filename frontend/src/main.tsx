@@ -14,6 +14,9 @@ import { EggsPage } from "./pages/EggsPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ChainsPage } from "./pages/ChainsPage";
 import { PlayersPage } from "./pages/PlayersPage";
+import { DexPage } from "./pages/DexPage";
+import { DexEntryPage } from "./pages/DexEntryPage";
+import { WikiPage } from "./pages/WikiPage";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 
@@ -30,6 +33,9 @@ const router = createBrowserRouter([
       { path: "breeding", element: <BreedingPage /> },
       { path: "chains", element: <ChainsPage /> },
       { path: "eggs", element: <EggsPage /> },
+      { path: "dex", element: <DexPage /> },
+      { path: "dex/:code", element: <DexEntryPage /> },
+      { path: "wiki", element: <WikiPage /> },
       { path: "history", element: <HistoryPage /> },
     ],
   },

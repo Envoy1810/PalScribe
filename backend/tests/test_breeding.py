@@ -107,3 +107,16 @@ def test_shared_junk_counted_once(gd):
 def test_self_only_species_explains_itself(gd):
     r = solve([pal("MonochromeQueen", "male", ["Rare"])], "Jetragon", ["Rare"], gd, SolveOptions(allow_wild=True))
     assert not r.found and "only be bred from" in r.reason
+
+
+def test_encyclopedia_joins_wiki_and_breeding_data():
+    from palscribe.gamedata.encyclopedia import encyclopedia, parents
+
+    e = {x["code"].lower(): x for x in encyclopedia()}
+    sol = e["monochromequeen"]
+    assert sol["name"] == "Solenne" and sol["elements"] == ["Dark", "Neutral"] and sol["can_breed"]
+    assert sol["partner"]["scale"] and len(sol["partner"]["scale"][0]["values"]) == 5
+    assert e["winggolem"]["has_wiki_data"]  # wiki typo "WingGolen" matched by name
+    assert all(x["code"] for x in e.values())
+    anubis = parents("Anubis")
+    assert anubis and all({"a", "b"} <= p.keys() for p in anubis)
