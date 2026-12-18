@@ -1,4 +1,4 @@
-"""Small JSON documents the UI saves: active breeding chains and passive sets.
+"""Small JSON documents the app saves: active breeding chains, passive sets and settings.
 
 Stored as files under `PALSCRIBE_DATA_DIR/store/` (default `~/.palscribe/store/`),
 next to the history snapshots, so they stay on this computer and survive browser
@@ -16,7 +16,7 @@ from typing import Any
 from palscribe.history import data_dir
 
 # Documents the UI may read and write. Anything else is rejected.
-DOCUMENTS = {"chains", "passive_sets"}
+DOCUMENTS = {"chains", "passive_sets", "settings"}
 
 
 class Store:

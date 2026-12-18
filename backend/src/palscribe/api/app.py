@@ -12,11 +12,14 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Literal
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+
+from pydantic import BaseModel
 
 from palscribe.breeding.plan import BreedPlan, BreedRequest, to_plan
 from palscribe.breeding.solver import SolveOptions, solve
@@ -27,7 +30,8 @@ from palscribe.model.extract import build_world, v
 from palscribe.model.models import Egg, Pal, Player, World, WorldSummary
 from palscribe.save.gvas import parse_gvas
 from palscribe.save.loader import WorldCache
-from palscribe.save.locate import WorldPath, find_worlds
+from palscribe.save.locate import WorldPath, default_save_root, find_worlds, standard_save_root
+from palscribe.save.pick import pick_folder
 from palscribe.save.sav import read_sav
 
 log = logging.getLogger(__name__)
@@ -331,3 +335,97 @@ def put_document(name: str, value: object = Body(...)) -> dict:
     except KeyError:
         raise HTTPException(404, f"unknown document {name!r}") from None
     return {"ok": True}
+
+
+
+# --- Settings: where to look for saves ------------------------------------
+
+
+class SaveFolder(BaseModel):
+    save_root: str  # folder being read now
+    standard_root: str  # where Steam Palworld saves on this PC
+    custom: bool  # chosen by the user in the app
+    from_env: bool  # forced by PALSCRIBE_SAVE_ROOT (can't be changed in the app)
+    worlds: int
+
+
+class SaveFolderChoice(BaseModel):
+    path: str | None  # None goes back to the standard folder
+
+
+def _save_folder() -> SaveFolder:
+    import os
+
+    root = default_save_root()
+    return SaveFolder(
+        save_root=str(root),
+        standard_root=str(standard_save_root()),
+        custom=bool((_store.get("settings") or {}).get("save_root")),
+        from_env=bool(os.environ.get("PALSCRIBE_SAVE_ROOT")),
+        worlds=len(find_worlds(root)),
+    )
+
+
+@app.get("/api/settings/save-folder", response_model=SaveFolder)
+def get_save_folder() -> SaveFolder:
+    return _save_folder()
+
+
+@app.put("/api/settings/save-folder", response_model=SaveFolder)
+def set_save_folder(choice: SaveFolderChoice) -> SaveFolder:
+    settings = _store.get("settings") or {}
+    if choice.path:
+        folder = Path(choice.path.strip().strip('"')).expanduser()
+        if not folder.is_dir():
+            raise HTTPException(400, f"That folder doesn't exist: {folder}")
+        if not find_worlds(folder):
+            raise HTTPException(
+                400,
+                "No Palworld worlds found there. Pick the SaveGames folder, or a folder with Level.sav inside.",
+            )
+        settings["save_root"] = str(folder)
+    else:
+        settings.pop("save_root", None)
+    _store.put("settings", settings)
+    return _save_folder()
+
+
+@app.post("/api/settings/save-folder/pick")
+def pick_save_folder() -> dict:
+    """Open a folder dialog on this PC and return the chosen path (not saved yet)."""
+    return {"path": pick_folder(str(default_save_root()))}
+
+
+# --- The built web UI ------------------------------------------------------
+# The desktop build (and `uv run palscribe` after `npm run build`) serves the UI
+# from the same server, so the app is one program on one port. In development,
+# Vite serves the UI on :5173 instead and this does nothing.
+
+
+def _ui_dir() -> Path | None:
+    import os
+    import sys
+
+    candidates = [
+        os.environ.get("PALSCRIBE_UI_DIR"),
+        getattr(sys, "_MEIPASS", None) and Path(sys._MEIPASS) / "ui",  # inside the packaged exe
+        Path(__file__).resolve().parents[4] / "frontend" / "dist",  # repo checkout
+    ]
+    for c in candidates:
+        if c and (Path(c) / "index.html").is_file():
+            return Path(c)
+    return None
+
+
+_UI = _ui_dir()
+
+if _UI:
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def ui(path: str):
+        if path.startswith("api/"):
+            raise HTTPException(404)
+        file = (_UI / path).resolve()
+        if path and file.is_file() and file.is_relative_to(_UI.resolve()):
+            return FileResponse(file)
+        return FileResponse(_UI / "index.html")  # client-side routes like /w/<id>/pals

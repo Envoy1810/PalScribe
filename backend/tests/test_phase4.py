@@ -57,3 +57,35 @@ def test_store_roundtrip_and_whitelist(tmp_path):
     assert s.get("chains") == [{"id": "a", "plan": {"steps": []}}]
     with pytest.raises(KeyError):
         s.put("../evil", 1)
+
+
+def test_find_worlds_accepts_any_level_of_folder(tmp_path):
+    from palscribe.save.locate import find_worlds
+
+    world = tmp_path / "SaveGames" / "7656" / "ABCD"
+    world.mkdir(parents=True)
+    (world / "Level.sav").write_bytes(b"")
+    for root in (tmp_path / "SaveGames", tmp_path / "SaveGames" / "7656", world):
+        found = find_worlds(root)
+        assert [(w.steam_id, w.world_id) for w in found] == [("7656", "ABCD")]
+    assert find_worlds(tmp_path / "missing") == []
+
+
+def test_save_folder_setting(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from palscribe.api import app as api
+    from palscribe.store import Store
+
+    monkeypatch.delenv("PALSCRIBE_SAVE_ROOT", raising=False)
+    monkeypatch.setattr(api, "_store", Store(tmp_path))
+    monkeypatch.setattr("palscribe.store.data_dir", lambda: tmp_path)
+    world = tmp_path / "saves" / "1" / "W"
+    world.mkdir(parents=True)
+    (world / "Level.sav").write_bytes(b"")
+    c = TestClient(api.app)
+    assert c.put("/api/settings/save-folder", json={"path": str(tmp_path / "nope")}).status_code == 400
+    assert c.put("/api/settings/save-folder", json={"path": str(tmp_path)}).status_code == 400  # 3 levels up: too far
+    r = c.put("/api/settings/save-folder", json={"path": str(tmp_path / "saves")}).json()
+    assert r["custom"] and r["worlds"] == 1 and r["save_root"].endswith("saves")
+    assert not c.put("/api/settings/save-folder", json={"path": None}).json()["custom"]

@@ -18,7 +18,27 @@ PalScribe only **reads** saves. It works on a copy of the files and never writes
   - Pages refresh when the game saves.
   - Each save gets a snapshot, so you can see new catches, level-ups and releases.
 
-## Running it
+## Download and play (Windows)
+
+Download `PalScribe.exe` and double-click it. There's nothing to install: no Python, Node or extra downloads. It opens in its own window and finds your Palworld saves by itself.
+
+If your saves are somewhere else (copied from a server, another drive, a backup), use **Choose save folder…** on the first screen. You can pick the `SaveGames` folder, one account folder inside it, or a single world's folder. PalScribe remembers the choice. The Xbox app / Game Pass version stores saves differently and isn't supported yet.
+
+- The first time, Windows may say "Windows protected your PC", because the app isn't code-signed. Click **More info → Run anyway**.
+- It needs Microsoft Edge WebView2, which comes with Windows 11 and updated Windows 10. Without it, PalScribe opens in your web browser instead.
+- PalScribe only listens on your own computer (127.0.0.1). Your data stays in `%USERPROFILE%\.palscribe`.
+
+## Building the exe
+
+From the repo root, with uv and Node.js installed:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File backend/packaging/build.ps1
+```
+
+This builds the UI, then packs it with Python and all libraries into `dist/PalScribe.exe` (about 30 MB) using PyInstaller.
+
+## Running from source
 
 You need [uv](https://docs.astral.sh/uv/) and Node.js 20 or newer. Saves are read from `%LOCALAPPDATA%\Pal\Saved\SaveGames` (Steam on Windows). Set `PALSCRIBE_SAVE_ROOT` to use another folder.
 

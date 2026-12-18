@@ -7,3 +7,7 @@ dist/
 *.sav
 *.sav.json
 snapshots/
+
+# PyInstaller
+/build/
+*.spec.bak

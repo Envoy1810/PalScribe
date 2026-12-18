@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useWorlds } from "../api";
 import { relativeTime } from "../display";
 import { cx, ErrorBox, Loading } from "../ui";
+import { SaveFolderPicker } from "./SaveFolderPicker";
 
 export function WorldsPage() {
   const { data, error, isLoading } = useWorlds();
@@ -42,12 +43,8 @@ export function WorldsPage() {
             </div>
           </Link>
         ))}
-        {data && data.length === 0 && (
-          <div className="rounded-xl border border-ink-700 p-6 text-ink-400">
-            No worlds found in <code>%LocalAppData%\Pal\Saved\SaveGames</code>. Set <code>PALSCRIBE_SAVE_ROOT</code> to point elsewhere.
-          </div>
-        )}
       </div>
+      {data && <div className="mt-6">{<SaveFolderPicker prominent={data.length === 0} />}</div>}
     </div>
   );
 }

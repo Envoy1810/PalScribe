@@ -277,3 +277,40 @@ export function useStoredDoc<T>(name: "chains" | "passive_sets", fallback: T) {
   return { data: q.data ?? fallback, ready: q.isSuccess, error: q.error, save };
 }
 const writes: Record<string, Promise<void>> = {};
+
+export interface SaveFolder {
+  save_root: string;
+  standard_root: string;
+  custom: boolean;
+  from_env: boolean;
+  worlds: number;
+}
+
+export const useSaveFolder = () =>
+  useQuery({ queryKey: ["save-folder"], queryFn: () => get<SaveFolder>("/api/settings/save-folder") });
+
+/** Opens a folder dialog on this PC; null if cancelled. */
+export async function pickSaveFolder(): Promise<string | null> {
+  const res = await fetch("/api/settings/save-folder/pick", { method: "POST" });
+  if (!res.ok) throw new Error(await res.text());
+  return ((await res.json()) as { path: string | null }).path;
+}
+
+/** Saves the folder (null = back to the standard one). Throws with the server's message if no worlds are there. */
+export async function setSaveFolder(path: string | null): Promise<SaveFolder> {
+  const res = await fetch("/api/settings/save-folder", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+  if (!res.ok) {
+    let msg = await res.text();
+    try {
+      msg = (JSON.parse(msg) as { detail: string }).detail;
+    } catch {
+      /* plain text */
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<SaveFolder>;
+}

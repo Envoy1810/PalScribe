@@ -7,11 +7,22 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+def standard_save_root() -> Path:
+    """Where the Steam version of Palworld keeps saves on Windows."""
+    return Path(os.environ.get("LOCALAPPDATA", "")) / "Pal" / "Saved" / "SaveGames"
+
+
 def default_save_root() -> Path:
+    """PALSCRIBE_SAVE_ROOT, else the folder chosen in the app, else the standard Steam folder."""
     override = os.environ.get("PALSCRIBE_SAVE_ROOT")
     if override:
         return Path(override)
-    return Path(os.environ.get("LOCALAPPDATA", "")) / "Pal" / "Saved" / "SaveGames"
+    from palscribe.store import Store
+
+    chosen = (Store().get("settings") or {}).get("save_root")
+    if chosen:
+        return Path(chosen)
+    return standard_save_root()
 
 
 @dataclass(frozen=True)
@@ -33,16 +44,29 @@ class WorldPath:
 
 
 def find_worlds(root: Path | None = None) -> list[WorldPath]:
-    """All world folders (those containing Level.sav), newest first."""
+    """All world folders (those containing Level.sav), newest first.
+
+    `root` may be the SaveGames folder (account/world/Level.sav), one account
+    folder (world/Level.sav) or a single world folder (Level.sav), so any of
+    them works when the user picks a folder by hand.
+    """
     root = root or default_save_root()
     worlds: list[WorldPath] = []
-    if not root.is_dir():
+    try:
+        if not root.is_dir():
+            return worlds
+        if (root / "Level.sav").is_file():
+            return [WorldPath(root.parent.name, root.name, root)]
+        for child in root.iterdir():
+            if not child.is_dir():
+                continue
+            if (child / "Level.sav").is_file():
+                worlds.append(WorldPath(root.name, child.name, child))
+                continue
+            for world in child.iterdir():
+                if world.is_dir() and (world / "Level.sav").is_file():
+                    worlds.append(WorldPath(child.name, world.name, world))
+    except OSError:  # unplugged drive, no permission...
         return worlds
-    for account in root.iterdir():
-        if not account.is_dir():
-            continue
-        for world in account.iterdir():
-            if (world / "Level.sav").is_file():
-                worlds.append(WorldPath(account.name, world.name, world))
     worlds.sort(key=lambda w: w.mtime(), reverse=True)
     return worlds
