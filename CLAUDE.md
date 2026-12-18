@@ -1,0 +1,29 @@
+# PalScribe
+
+Local app that reads Palworld saves (read-only) to track pals and players, and plans breeding chains. Plan: `docs/` and the phases below.
+
+## Layout
+- `backend/` is Python 3.12, managed with uv. Run `uv run palscribe` to serve the API at http://127.0.0.1:8000.
+  - `palscribe/save/`: decoding saves.
+    - `sav.py` handles PlM (Oodle) and PlZ decompression.
+    - `gvas.py` patches palworld-save-tools 0.24 for Palworld 1.0: it adds SetProperty and makes the decoders fail-soft.
+    - `loader.py` copies the files to a temp folder, parses them, and caches by mtime.
+    - `locate.py` finds worlds.
+  - `palscribe/model/`: `models.py` holds the pydantic API models; `extract.py` turns raw GVAS dicts into models.
+  - `palscribe/gamedata/`: species, passives, moves and the breeding table, vendored from Pal Calc (MIT) into `data/`. Regenerate with `scripts/build_gamedata.py`. Lookups ignore case.
+  - `palscribe/breeding/`: `rules.py` has the passive odds, `solver.py` the cheapest-first chain search, `plan.py` the API models. See `docs/BREEDING.md`.
+  - `palscribe/history.py`: one SQLite snapshot per save version, stored in `PALSCRIBE_DATA_DIR` (default `~/.palscribe/history`), never in the repo. Tests point it at a temp dir (`tests/conftest.py`).
+  - `palscribe/api/app.py`: FastAPI. All routes live under `/api`. A watcher thread polls the save folders every 3 s. It re-parses changed worlds that were opened, records history, and pushes `world_saved` on `/api/events` (SSE).
+- `docs/SAVE-FORMAT.md`: field reference, verified against a real save. Update it whenever you learn something new about the format.
+
+## Rules
+- Never write to save files. Never commit `.sav` files or decoded dumps; they hold personal data.
+- Save fields are omitted when they hold their default value. Always read them with defaults through `extract.v(prop, default)`.
+- Species, passive and move ids are internal codes (e.g. `GoldenHorse`, `CraftSpeed_up2`). Display names come from `/api/gamedata`. On the frontend, all labels go through `display.ts`.
+
+## Commands
+- Tests: `cd backend; uv run pytest -q`. `tests/test_real_save.py` uses the real saves on this machine and is skipped if there are none.
+- Summary of the newest world: `cd backend; uv run python scripts/world_summary.py`.
+
+## Phases
+0 save discovery ✅ · 1 backend loader/models/API ✅ · 2 React frontend ✅ (`frontend/`, `npm run dev` on :5173, proxies /api to :8000) · 3 gamedata + breeding solver + planner ✅ · 4 eggs, Paldeck, live reload, history, plan tracking ✅

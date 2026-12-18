@@ -1,0 +1,257 @@
+// Types mirror backend/src/palscribe/model/models.py.
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+
+export type LocationKind = "party" | "palbox" | "base" | "dps" | "global" | "other" | "egg";
+
+export interface Pal {
+  instance_id: string;
+  character_id: string;
+  species: string;
+  is_alpha: boolean;
+  is_lucky: boolean;
+  gender: "male" | "female" | null;
+  nickname: string | null;
+  level: number;
+  exp: number;
+  condenser_stars: number;
+  ivs: { hp: number; attack: number; defense: number };
+  souls: { hp: number; attack: number; defense: number; craft_speed: number };
+  passives: string[];
+  equipped_moves: string[];
+  mastered_moves: string[];
+  owner_uid: string | null;
+  owner_name: string | null;
+  location: { kind: LocationKind; container_id: string | null; slot: number | null; base_id: string | null };
+  source: "level" | "dps" | "global";
+  trust: number;
+  hunger: number | null;
+  sanity: number | null;
+  sick: string | null;
+  on_expedition: boolean;
+  owned_at: string | null;
+}
+
+export interface StatusPoints {
+  hp: number;
+  stamina: number;
+  attack: number;
+  weight: number;
+  capture_rate: number;
+  work_speed: number;
+  move_speed: number;
+  exp_bonus: number;
+  other: Record<string, number>;
+}
+
+export interface Player {
+  uid: string;
+  name: string | null;
+  level: number;
+  exp: number;
+  status_points: StatusPoints;
+  ex_status_points: Record<string, number>;
+  progress: Record<string, number>;
+  paldeck: { unlocked: number; captured_species: number; capture_counts: Record<string, number> };
+  party_container_id: string | null;
+  palbox_container_id: string | null;
+  pal_count: number;
+  last_online: string | null;
+}
+
+export interface Egg {
+  item_id: string;
+  egg_type: string;
+  species: string | null;
+  is_alpha: boolean;
+  hatchling: Pal | null;
+}
+
+export interface PlayerPoint {
+  uid: string;
+  name: string | null;
+  level: number;
+  pal_count: number;
+  paldeck_captured: number;
+}
+
+export interface Snapshot {
+  id: number;
+  saved_at: string;
+  in_game_day: number | null;
+  pal_count: number;
+  egg_count: number;
+  players: PlayerPoint[];
+}
+
+export interface PalChange {
+  instance_id: string;
+  species: string;
+  owner_uid: string | null;
+  level: number;
+  previous_level: number | null;
+}
+
+export interface Changes {
+  since: Snapshot;
+  until: Snapshot;
+  new_pals: PalChange[];
+  gone_pals: PalChange[];
+  leveled_pals: PalChange[];
+}
+
+export interface WorldSummary {
+  id: string;
+  steam_id: string;
+  name: string | null;
+  host_name: string | null;
+  host_level: number | null;
+  in_game_day: number | null;
+  last_saved: string;
+}
+
+export interface World extends WorldSummary {
+  settings: Record<string, number | boolean | string>;
+  players: Player[];
+  base_ids: string[];
+}
+
+export interface SpeciesInfo {
+  code: string;
+  name: string;
+  dex: number;
+  variant: boolean;
+  breeding_power: number;
+  male_probability: number;
+  wild: boolean;
+  rarity: number | null;
+  work: Record<string, number>;
+}
+
+export interface PassiveInfo {
+  code: string;
+  name: string;
+  rank: number;
+  description: string | null;
+  standard: boolean;
+}
+
+export interface GameData {
+  species: SpeciesInfo[];
+  passives: PassiveInfo[];
+  moves: { code: string; name: string; element: string | null }[];
+}
+
+// Mirrors backend/src/palscribe/breeding/plan.py.
+export interface BreedRequest {
+  target: string;
+  passives: string[];
+  owner: string | null;
+  include_base: boolean;
+  allow_wild: boolean;
+  include_eggs: boolean;
+  max_final_junk: number;
+  max_depth?: number;
+}
+
+export interface PlanPal {
+  id: number;
+  kind: "owned" | "wild" | "bred";
+  species: string;
+  gender: "male" | "female" | null;
+  passives: string[];
+  junk: number;
+  pal: Pal | null;
+  probability: number | null;
+  expected_eggs: number | null;
+  total_eggs: number;
+  parents: PlanPal[];
+}
+
+export interface PlanStep {
+  number: number;
+  child_id: number;
+  child_species: string;
+  child_passives: string[];
+  child_junk: number;
+  parent_ids: [number, number];
+  probability: number;
+  expected_eggs: number;
+}
+
+export interface BreedPlan {
+  found: boolean;
+  reason: string | null;
+  target: string;
+  passives: string[];
+  total_eggs: number | null;
+  steps: PlanStep[];
+  tree: PlanPal | null;
+  stats: Record<string, number>;
+}
+
+async function get<T>(path: string): Promise<T> {
+  const res = await fetch(path);
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${await res.text()}`);
+  return res.json() as Promise<T>;
+}
+
+// Data only changes when the game saves. The backend pushes an event when that
+// happens (useLiveReload); the slow refetch is just a fallback.
+const live = { staleTime: 30_000, refetchInterval: 5 * 60_000 };
+
+export const useWorlds = () => useQuery({ queryKey: ["worlds"], queryFn: () => get<WorldSummary[]>("/api/worlds"), ...live });
+
+export const useWorld = (id: string) =>
+  useQuery({ queryKey: ["world", id], queryFn: () => get<World>(`/api/worlds/${id}`), ...live });
+
+export const usePals = (id: string) =>
+  useQuery({ queryKey: ["pals", id], queryFn: () => get<Pal[]>(`/api/worlds/${id}/pals`), ...live });
+
+export const useGameData = () =>
+  useQuery({ queryKey: ["gamedata"], queryFn: () => get<GameData>("/api/gamedata"), staleTime: Infinity });
+
+export async function solveBreeding(worldId: string, req: BreedRequest): Promise<BreedPlan> {
+  const res = await fetch(`/api/worlds/${worldId}/breeding/solve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${await res.text()}`);
+  return res.json() as Promise<BreedPlan>;
+}
+
+export const useEggs = (id: string) =>
+  useQuery({ queryKey: ["eggs", id], queryFn: () => get<Egg[]>(`/api/worlds/${id}/eggs`), ...live });
+
+export const useHistory = (id: string) =>
+  useQuery({ queryKey: ["history", id], queryFn: () => get<Snapshot[]>(`/api/worlds/${id}/history`), ...live });
+
+export const useChanges = (id: string, since?: number) =>
+  useQuery({
+    queryKey: ["history", id, "changes", since ?? null],
+    queryFn: () => get<Changes | null>(`/api/worlds/${id}/history/changes${since ? `?since=${since}` : ""}`),
+    ...live,
+  });
+
+/**
+ * Subscribes to /api/events and refreshes a world's data when the game saves it.
+ * Returns the time of the last save event seen for that world (null until one arrives).
+ */
+export function useLiveReload(worldId: string): Date | null {
+  const qc = useQueryClient();
+  const [lastEvent, setLastEvent] = useState<Date | null>(null);
+  useEffect(() => {
+    const source = new EventSource("/api/events");
+    source.onmessage = (msg) => {
+      const e = JSON.parse(msg.data) as { type: string; world_id: string };
+      if (e.type !== "world_saved") return;
+      qc.invalidateQueries({ queryKey: ["worlds"] });
+      if (e.world_id !== worldId) return;
+      for (const key of ["world", "pals", "eggs", "history"]) qc.invalidateQueries({ queryKey: [key, worldId] });
+      setLastEvent(new Date());
+    };
+    return () => source.close();
+  }, [qc, worldId]);
+  return lastEvent;
+}

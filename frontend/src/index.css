@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+
+  --color-ink-950: #0b1014;
+  --color-ink-900: #11181e;
+  --color-ink-850: #151e25;
+  --color-ink-800: #1b252e;
+  --color-ink-700: #263340;
+  --color-ink-600: #3a4a59;
+  --color-ink-400: #7d8e9d;
+  --color-ink-300: #a9b6c1;
+  --color-ink-100: #e4eaef;
+
+  --color-pal-400: #4fd1c5;
+  --color-pal-500: #2bb3a7;
+  --color-pal-600: #1f8f86;
+  --color-gold-400: #f2c14e;
+  --color-bad-400: #f07167;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-ink-950 text-ink-100 font-sans antialiased;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rank 4+ passives (Legend, Diamond Body, Lucky…) get the game's rainbow treatment. */
+.chip-rainbow {
+  border-color: transparent;
+  background:
+    linear-gradient(var(--color-ink-900), var(--color-ink-900)) padding-box,
+    linear-gradient(90deg, #f87171, #fbbf24, #4ade80, #38bdf8, #a78bfa, #f472b6) border-box;
+}
+
+.rainbow-text {
+  background: linear-gradient(90deg, #fca5a5, #fde68a, #86efac, #7dd3fc, #c4b5fd, #f9a8d4);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 600;
+}

@@ -1,0 +1,2 @@
+Generated from Pal Calc data version v29 by scripts/build_gamedata.py.
+https://github.com/tylercamp/palcalc (MIT). See PALCALC-LICENSE.txt.

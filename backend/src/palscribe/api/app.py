@@ -1,0 +1,313 @@
+"""Local HTTP API over the user's Palworld saves.
+
+Run: uv run uvicorn palscribe.api.app:app --reload
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import threading
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+
+from palscribe.breeding.plan import BreedPlan, BreedRequest, to_plan
+from palscribe.breeding.solver import SolveOptions, solve
+from palscribe.gamedata import gamedata
+from palscribe.history import Changes, History, SnapshotSummary
+from palscribe.model.extract import build_world, v
+from palscribe.model.models import Egg, Pal, Player, World, WorldSummary
+from palscribe.save.gvas import parse_gvas
+from palscribe.save.loader import WorldCache
+from palscribe.save.locate import WorldPath, find_worlds
+from palscribe.save.sav import read_sav
+
+log = logging.getLogger(__name__)
+WATCH_INTERVAL = 3.0  # seconds between save-folder checks
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    stop = threading.Event()
+    thread = threading.Thread(target=_watch, args=(stop,), name="palscribe-watch", daemon=True)
+    thread.start()
+    yield
+    stop.set()
+
+
+app = FastAPI(title="PalScribe", version="0.1.0", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
+_cache = WorldCache()
+_history = History()
+
+# Live reload: the watcher thread appends (seq, event) here; /api/events streams them.
+_events: list[tuple[int, dict]] = []
+_events_lock = threading.Lock()
+
+
+def _publish(event: dict) -> None:
+    with _events_lock:
+        seq = _events[-1][0] + 1 if _events else 1
+        _events.append((seq, event))
+        del _events[:-100]
+
+
+def _build(raw) -> World:
+    world = build_world(raw)
+    try:
+        _history.record(world)
+    except Exception:  # noqa: BLE001 - history is a nice-to-have; never block the API
+        log.exception("could not record history for %s", world.id)
+    return world
+
+
+def _watch(stop: threading.Event) -> None:
+    """Poll save folders. When a world's save changes and stays put for one interval,
+    re-parse it if it was opened before (which also snapshots it), then publish an event."""
+    seen: dict[str, float] = {}
+    pending: dict[str, float] = {}
+    while not stop.wait(WATCH_INTERVAL):
+        try:
+            for w in find_worlds():
+                mtime = w.mtime()
+                if w.world_id not in seen:
+                    seen[w.world_id] = mtime
+                    continue
+                if mtime == seen[w.world_id]:
+                    continue
+                if pending.get(w.world_id) != mtime:  # still being written; wait one more round
+                    pending[w.world_id] = mtime
+                    continue
+                if _cache.is_loaded(w):
+                    _cache.get(w, _build)
+                seen[w.world_id] = mtime
+                pending.pop(w.world_id, None)
+                _publish({"type": "world_saved", "world_id": w.world_id, "saved_at": mtime})
+        except Exception:  # noqa: BLE001 - a half-written save; try again next round
+            log.debug("watch round failed", exc_info=True)
+
+
+def _world_path(world_id: str) -> WorldPath:
+    for w in find_worlds():
+        if w.world_id == world_id:
+            return w
+    raise HTTPException(404, f"world {world_id} not found")
+
+
+def _world(world_id: str) -> World:
+    return _cache.get(_world_path(world_id), _build)
+
+
+def _summary(w: WorldPath) -> WorldSummary:
+    """Cheap summary from LevelMeta.sav only (no Level.sav parse)."""
+    meta: dict = {}
+    meta_file = w.path / "LevelMeta.sav"
+    if meta_file.is_file():
+        try:
+            meta = v(parse_gvas(read_sav(meta_file))["properties"].get("SaveData")) or {}
+        except Exception:  # noqa: BLE001 - a broken meta file shouldn't hide the world
+            meta = {}
+    return WorldSummary(
+        id=w.world_id,
+        steam_id=w.steam_id,
+        name=v(meta.get("WorldName")),
+        host_name=v(meta.get("HostPlayerName")),
+        host_level=v(meta.get("HostPlayerLevel")),
+        in_game_day=v(meta.get("InGameDay")),
+        last_saved=datetime.fromtimestamp(w.mtime(), tz=timezone.utc),
+    )
+
+
+@app.get("/api/worlds", response_model=list[WorldSummary])
+def list_worlds() -> list[WorldSummary]:
+    return [_summary(w) for w in find_worlds()]
+
+
+@app.get("/api/worlds/{world_id}", response_model=World, response_model_exclude={"pals", "eggs"})
+def get_world(world_id: str) -> World:
+    return _world(world_id)
+
+
+@app.get("/api/worlds/{world_id}/players", response_model=list[Player])
+def list_players(world_id: str) -> list[Player]:
+    return _world(world_id).players
+
+
+@app.get("/api/worlds/{world_id}/players/{uid}", response_model=Player)
+def get_player(world_id: str, uid: str) -> Player:
+    for p in _world(world_id).players:
+        if p.uid == uid:
+            return p
+    raise HTTPException(404, f"player {uid} not found")
+
+
+SortKey = Literal["level", "species", "owned_at", "iv_total", "passive_count"]
+
+
+@app.get("/api/worlds/{world_id}/pals", response_model=list[Pal])
+def list_pals(
+    world_id: str,
+    owner: str | None = Query(None, description="owner player uid"),
+    species: str | None = Query(None, description="species code or English name, case-insensitive (alpha included)"),
+    passive: list[str] = Query([], description="must have all of these passives"),
+    location: str | None = Query(None, description="party | palbox | base | dps | global | other"),
+    alpha: bool | None = None,
+    lucky: bool | None = None,
+    gender: Literal["male", "female"] | None = None,
+    min_level: int = 0,
+    sort: SortKey = "level",
+    desc: bool = True,
+    limit: int = Query(5000, ge=1, le=20000),
+) -> list[Pal]:
+    pals = _world(world_id).pals
+    wanted = set(passive)
+    found = gamedata().lookup_species(species)
+    sp = (found.code if found else species).lower() if species else None
+
+    def keep(p: Pal) -> bool:
+        return (
+            (owner is None or p.owner_uid == owner)
+            and (sp is None or p.species.lower() == sp)
+            and wanted <= set(p.passives)
+            and (location is None or p.location.kind == location)
+            and (alpha is None or p.is_alpha == alpha)
+            and (lucky is None or p.is_lucky == lucky)
+            and (gender is None or p.gender == gender)
+            and p.level >= min_level
+        )
+
+    sort_key = {
+        "level": lambda p: p.level,
+        "species": lambda p: p.species,
+        "owned_at": lambda p: p.owned_at or datetime.min.replace(tzinfo=timezone.utc),
+        "iv_total": lambda p: p.ivs.hp + p.ivs.attack + p.ivs.defense,
+        "passive_count": lambda p: len(p.passives),
+    }[sort]
+    return sorted(filter(keep, pals), key=sort_key, reverse=desc)[:limit]
+
+
+@app.get("/api/worlds/{world_id}/pals/{instance_id}", response_model=Pal)
+def get_pal(world_id: str, instance_id: str) -> Pal:
+    for p in _world(world_id).pals:
+        if p.instance_id == instance_id:
+            return p
+    raise HTTPException(404, f"pal {instance_id} not found")
+
+
+@app.get("/api/worlds/{world_id}/eggs", response_model=list[Egg])
+def list_eggs(world_id: str) -> list[Egg]:
+    """Eggs anywhere in the world. Bred eggs include the hatchling's passives and IVs."""
+    return _world(world_id).eggs
+
+
+@app.get("/api/gamedata")
+def get_gamedata() -> dict:
+    """Display names and breeding data for species, passives and moves."""
+    gd = gamedata()
+    return {
+        "species": [
+            {
+                "code": s.code,
+                "name": s.name,
+                "dex": s.dex,
+                "variant": s.variant,
+                "breeding_power": s.breeding_power,
+                "male_probability": s.male_probability,
+                "wild": s.wild,
+                "rarity": s.rarity,
+                "work": s.work,
+            }
+            for s in gd.species
+        ],
+        "passives": [
+            {
+                "code": p.code,
+                "name": p.name,
+                "rank": p.rank,
+                "description": p.description,
+                "standard": p.standard,
+            }
+            for p in gd.passives.values()
+        ],
+        "moves": [
+            {"code": m["code"], "name": m["name"], "element": m.get("element")} for m in gd.moves.values()
+        ],
+    }
+
+
+@app.post("/api/worlds/{world_id}/breeding/solve", response_model=BreedPlan)
+def solve_breeding(world_id: str, req: BreedRequest) -> BreedPlan:
+    gd = gamedata()
+    target = gd.lookup_species(req.target)
+    if target is None:
+        raise HTTPException(400, f"unknown species {req.target!r}")
+    unknown = [p for p in req.passives if gd.find_passive(p) is None]
+    if unknown:
+        raise HTTPException(400, f"unknown passives: {', '.join(unknown)}")
+    wanted = [gd.find_passive(p).code for p in req.passives]  # type: ignore[union-attr]
+
+    def usable(p: Pal) -> bool:
+        if p.location.kind == "base":
+            return req.include_base
+        return req.owner is None or p.owner_uid == req.owner
+
+    world = _world(world_id)
+    pals = [p for p in world.pals if usable(p)]
+    if req.include_eggs:
+        pals += [e.hatchling for e in world.eggs if e.hatchling]
+    options = SolveOptions(
+        allow_wild=req.allow_wild, max_final_junk=req.max_final_junk, max_depth=req.max_depth
+    )
+    result = solve(pals, target.code, wanted, gd, options)
+    return to_plan(result, target.code, wanted, gd)
+
+
+@app.get("/api/events")
+async def events(request: Request) -> StreamingResponse:
+    """Server-sent events: `world_saved` whenever the game writes a save."""
+
+    async def stream():
+        with _events_lock:
+            last = _events[-1][0] if _events else 0
+        idle = 0.0
+        yield "retry: 3000\n\n"
+        while not await request.is_disconnected():
+            with _events_lock:
+                fresh = [(seq, e) for seq, e in _events if seq > last]
+            for seq, e in fresh:
+                last = seq
+                yield f"data: {json.dumps(e)}\n\n"
+            idle = 0.0 if fresh else idle + 1
+            if idle >= 15:
+                idle = 0.0
+                yield ": keep-alive\n\n"
+            await asyncio.sleep(1)
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/worlds/{world_id}/history", response_model=list[SnapshotSummary])
+def get_history(world_id: str) -> list[SnapshotSummary]:
+    """One point per save PalScribe has seen (it records while running)."""
+    _world(world_id)  # make sure the current save is recorded
+    return _history.snapshots(world_id)
+
+
+@app.get("/api/worlds/{world_id}/history/changes", response_model=Changes | None)
+def get_changes(world_id: str, since: int | None = None, until: int | None = None) -> Changes | None:
+    """New, released and levelled pals between two snapshots (default: the last two)."""
+    _world(world_id)
+    return _history.changes(world_id, since, until)

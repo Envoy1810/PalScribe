@@ -1,0 +1,114 @@
+"""Turn a solver tree into API models: a nested tree plus an ordered step list."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from palscribe.gamedata import GameData
+from palscribe.model.models import Pal
+
+from .solver import Node, SolveResult
+
+
+class BreedRequest(BaseModel):
+    target: str = Field(description="species code or English name")
+    passives: list[str] = Field(default_factory=list, max_length=4, description="passive codes")
+    owner: str | None = Field(None, description="only this player's pals (plus base workers); null = all pals")
+    include_base: bool = True
+    allow_wild: bool = False
+    include_eggs: bool = Field(True, description="treat unhatched bred eggs (with known passives) as owned pals")
+    max_final_junk: int = Field(0, ge=0, le=3, description="extra unwanted passives allowed on the result")
+    max_depth: int = Field(8, ge=1, le=12)
+
+
+class PlanPal(BaseModel):
+    id: int
+    kind: Literal["owned", "wild", "bred"]
+    species: str
+    gender: str | None = Field(description="owned: actual gender; else the gender this step needs, if any")
+    passives: list[str] = Field(description="wanted passives this pal carries")
+    junk: int = Field(description="number of unwanted passives")
+    pal: Pal | None = None
+    probability: float | None = None
+    expected_eggs: float | None = None
+    total_eggs: float
+    parents: list[PlanPal] = Field(default_factory=list)
+
+
+class PlanStep(BaseModel):
+    number: int
+    child_id: int
+    child_species: str
+    child_passives: list[str]
+    child_junk: int
+    parent_ids: tuple[int, int]
+    probability: float
+    expected_eggs: float
+
+
+class BreedPlan(BaseModel):
+    found: bool
+    reason: str | None = None
+    target: str
+    passives: list[str]
+    total_eggs: float | None = None
+    steps: list[PlanStep] = Field(default_factory=list)
+    tree: PlanPal | None = None
+    stats: dict = Field(default_factory=dict)
+
+
+def to_plan(result: SolveResult, target: str, wanted: list[str], gd: GameData) -> BreedPlan:
+    plan = BreedPlan(found=result.found, reason=result.reason, target=target, passives=wanted, stats=result.stats)
+    if not result.tree:
+        return plan
+
+    ids: dict[int, PlanPal] = {}
+    steps: list[PlanStep] = []
+
+    def names(mask: int) -> list[str]:
+        return [w for i, w in enumerate(wanted) if mask >> i & 1]
+
+    def walk(n: Node, need_gender: str | None) -> PlanPal:
+        # A bred pal reused in two branches is shown (and counted) in both.
+        if n.kind == "bred" and id(n) in ids and ids[id(n)].gender == need_gender:
+            return ids[id(n)]
+        parents = []
+        if n.parents:
+            a, b = n.parents
+            ga, gb = n.parent_genders
+            parents = [walk(a, ga), walk(b, gb)]
+        node = PlanPal(
+            id=len(ids) + 1,
+            kind=n.kind,  # type: ignore[arg-type]
+            species=gd.species[n.species].code,
+            gender=n.gender if n.kind == "owned" else need_gender,
+            passives=names(n.mask),
+            junk=n.junk,
+            pal=n.pal,
+            probability=n.probability if n.kind == "bred" else None,
+            expected_eggs=n.eggs if n.kind == "bred" else None,
+            total_eggs=n.cost,
+            parents=parents,
+        )
+        ids[id(n)] = node
+        if n.kind == "bred":
+            steps.append(
+                PlanStep(
+                    number=len(steps) + 1,
+                    child_id=node.id,
+                    child_species=node.species,
+                    child_passives=node.passives,
+                    child_junk=node.junk,
+                    parent_ids=(parents[0].id, parents[1].id),
+                    probability=n.probability,
+                    expected_eggs=n.eggs,
+                )
+            )
+        return node
+
+    plan.tree = walk(result.tree, None)
+    plan.steps = steps
+    plan.total_eggs = result.tree.cost
+    return plan

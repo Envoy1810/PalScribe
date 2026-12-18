@@ -1,0 +1,55 @@
+# PalScribe
+
+A local web app for Palworld that reads your save files and shows everything in them: players, every pal with its IVs, passives and moves, bred eggs before they hatch, Paldeck progress, and how your world changes over time. Its main feature is a **breeding planner**. Pick a pal and up to four passives, and it finds the breeding chain with the fewest expected eggs using the pals you already own.
+
+PalScribe only **reads** saves. It works on a copy of the files and never writes back.
+
+## Features
+
+- **Pals:** search and filter all pals across party, palbox, base workers and dimensional storage, by species, passive (by name or effect, e.g. "work speed"), owner, location, gender, alpha or lucky.
+- **Breeding planner:**
+  - Gives step-by-step chains with the odds per egg, the expected eggs, and which gender each bred pal needs.
+  - Uses your pals, base workers, unhatched bred eggs and, optionally, wild catches.
+  - Remembers your plan and ticks steps off by itself when the result shows up in your save.
+- **Eggs:** eggs from the breeding farm already know their hatchling's passives, IVs and moves, so PalScribe shows them before you hatch.
+- **Paldeck:** capture counts for every species, and which ones still need 10 captures.
+- **Live and history:**
+  - Pages refresh when the game saves.
+  - Each save gets a snapshot, so you can see new catches, level-ups and releases.
+
+## Running it
+
+You need [uv](https://docs.astral.sh/uv/) and Node.js 20 or newer. Saves are read from `%LOCALAPPDATA%\Pal\Saved\SaveGames` (Steam on Windows). Set `PALSCRIBE_SAVE_ROOT` to use another folder.
+
+```powershell
+cd backend
+uv run palscribe
+```
+
+In a second terminal:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173. The first load of a world takes about 10 seconds; after that it's cached.
+
+History snapshots are stored in `~/.palscribe/history`. Set `PALSCRIBE_DATA_DIR` to change that.
+
+## Development
+
+- **Backend:** run the tests with `cd backend; uv run pytest -q`. The tests that use a real save are skipped when there are none on the machine.
+- **Frontend:** run the type check with `cd frontend; npm run typecheck`.
+- **Docs:**
+  - [docs/SAVE-FORMAT.md](docs/SAVE-FORMAT.md): what the save files contain.
+  - [docs/BREEDING.md](docs/BREEDING.md): how the solver works.
+  - [CLAUDE.md](CLAUDE.md): project conventions.
+
+## Credits
+
+- Game data (species, passives, moves and the breeding table), plus the breeding mechanics research, come from [Pal Calc](https://github.com/tylercamp/palcalc) by Tyler Camp (MIT licence; see `backend/src/palscribe/gamedata/data/PALCALC-LICENSE.txt`).
+- Save parsing uses [palworld-save-tools](https://github.com/cheahjs/palworld-save-tools) and [pyooz](https://pypi.org/project/pyooz/).
+
+PalScribe is a fan project. It isn't affiliated with Pocketpair.
