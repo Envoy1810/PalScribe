@@ -36,7 +36,9 @@ The test case is one player's pals from a real save (681 pals, base workers incl
 - **Eggs as candidates.** Bred eggs whose hatchling is known count as owned pals (`include_eggs`, on by default). Their cards show a "Hatch" badge.
 - **Wild catches.** They show a "Catch" badge.
 - **Legendaries.** Species that can only be bred from themselves (e.g. Jetragon) get a clear error unless you own one.
-- **Tracking.** The planner saves the last plan per world in localStorage (`src/planTracking.ts`). When the plan is made, it records which pals already match each step. A step is then done when a new matching pal or bred egg appears, or when you tick it. Every step that feeds a done step counts as done too.
+- **Tracking.** Each search result can be kept active, and any number of chains per world can be active at once; the Chains tab lists them with their progress. They are saved by the backend in `~/.palscribe/store/chains.json` (`src/planTracking.ts`, `palscribe/store.py`). When a chain is made, it records which pals already match each step. A step is then done when a new matching pal or bred egg appears, or when you tick it. Every step that feeds a done step counts as done too.
+
+- **Passive sets.** The planner offers preset sets (`src/passiveSets.tsx`) based on common Palworld 1.0 builds: work speed, low-upkeep worker, party attacker, boss fighter, flying and ground mount. Sets the user saves go to `~/.palscribe/store/passive_sets.json`.
 
 ## Not modelled yet
 - IVs

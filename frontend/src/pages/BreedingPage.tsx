@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { solveBreeding, useEggs, useGameData, usePals, type BreedPlan, type PlanPal, type World } from "../api";
-import { baselineFor, candidatePals, loadPlan, planNodes, savePlan, stepStatus, type StepStatus, type StoredPlan } from "../planTracking";
+import { baselineFor, candidatePals, planNodes, stepStatus, useChains, type StepStatus, type StoredPlan } from "../planTracking";
+import { PassiveSets } from "../passiveSets";
 import { locationLabel, passiveInfo, passiveLabel, relativeTime, speciesInfo, speciesLabel } from "../display";
 import { Card, cx, ErrorBox, GenderIcon, PassiveChip, PassiveSearch, SectionTitle } from "../ui";
 
@@ -13,11 +14,8 @@ export function BreedingPage() {
   const { data: gd } = useGameData();
   const { data: pals } = usePals(world.id);
   const { data: eggs } = useEggs(world.id);
-  const [stored, setStored] = useState<StoredPlan | null>(() => loadPlan(world.id));
-  const store = (next: StoredPlan | null) => {
-    savePlan(world.id, next);
-    setStored(next);
-  };
+  const chains = useChains(world.id);
+  const stored = chains.current;
   const candidates = useMemo(() => candidatePals(pals, eggs), [pals, eggs]);
   const status = useMemo(() => (stored ? stepStatus(stored, candidates) : new Map<number, StepStatus>()), [stored, candidates]);
   const [params, setParams] = useSearchParams();
@@ -54,7 +52,7 @@ export function BreedingPage() {
         max_final_junk: form.extra,
       }),
     onSuccess: (plan) =>
-      store({
+      chains.addResult({
         plan,
         query: params.toString(),
         savedAt: new Date().toISOString(),
@@ -126,6 +124,7 @@ export function BreedingPage() {
             disabled={form.passives.length >= MAX_PASSIVES}
             onPick={(code) => update({ p: [...form.passives, code] })}
           />
+          <PassiveSets current={form.passives} onApply={(codes) => update({ p: codes.slice(0, MAX_PASSIVES) })} />
         </Card>
 
         <Card>
@@ -183,14 +182,17 @@ export function BreedingPage() {
             stored={stored}
             status={status}
             worldId={world.id}
-            onToggle={(step) =>
-              store({
-                ...stored,
-                manual: stored.manual.includes(step) ? stored.manual.filter((n) => n !== step) : [...stored.manual, step],
-              })
+            onToggle={(step) => chains.toggleStep(stored.id, step)}
+            header={
+              <PlanHeader
+                stored={stored}
+                worldId={world.id}
+                activeCount={chains.active.length}
+                onKeep={() => chains.keep(stored.id)}
+                onClose={() => (stored.active ? chains.show(null) : chains.remove(stored.id))}
+                onEdit={() => setParams(new URLSearchParams(stored.query), { replace: true })}
+              />
             }
-            onClear={() => store(null)}
-            onOpen={() => setParams(new URLSearchParams(stored.query), { replace: true })}
           />
         )}
         {!solve.isPending && !stored && !solve.error && <Intro />}
@@ -264,20 +266,70 @@ function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (
 const fmtEggs = (n: number) => (n < 10 ? n.toFixed(1) : Math.round(n).toString());
 const fmtPct = (p: number) => `${p >= 0.1 ? Math.round(p * 100) : (p * 100).toFixed(1)}%`;
 
-function PlanView({
+function PlanHeader({
+  stored,
+  worldId,
+  activeCount,
+  onKeep,
+  onClose,
+  onEdit,
+}: {
+  stored: StoredPlan;
+  worldId: string;
+  activeCount: number;
+  onKeep: () => void;
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  const btn = "rounded-md px-2.5 py-1 transition";
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-ink-400">
+      {stored.active ? (
+        <span>
+          <span className="mr-1.5 rounded bg-pal-500/15 px-1.5 py-0.5 font-semibold text-pal-400">Active</span>
+          Made {relativeTime(stored.savedAt)}. Steps tick off by themselves when the result shows up in your save.{" "}
+          <Link to={`/w/${worldId}/chains`} className="text-pal-400 hover:underline">
+            All active chains ({activeCount})
+          </Link>
+        </span>
+      ) : (
+        <span>Latest result. Keep it active to track its steps alongside your other chains.</span>
+      )}
+      <span className="ml-auto flex flex-wrap gap-1.5">
+        {!stored.active && planFound(stored) && (
+          <button onClick={onKeep} className={cx(btn, "bg-pal-500 font-semibold text-ink-950 hover:bg-pal-400")}>
+            Keep active
+          </button>
+        )}
+        <button
+          onClick={onEdit}
+          className={cx(btn, "hover:bg-ink-800 hover:text-ink-100")}
+          title="Put this chain's pal, passives and options back into the form on the left, to tweak them and search again"
+        >
+          Reuse its settings
+        </button>
+        <button onClick={onClose} className={cx(btn, "hover:bg-ink-800 hover:text-ink-100")} title={stored.active ? "Hide it here; it stays on the Chains page" : "Throw this result away"}>
+          {stored.active ? "Close" : "Discard"}
+        </button>
+      </span>
+    </div>
+  );
+}
+
+const planFound = (s: StoredPlan) => s.plan.found && !!s.plan.tree;
+
+export function PlanView({
   stored,
   status,
   worldId,
   onToggle,
-  onClear,
-  onOpen,
+  header,
 }: {
   stored: StoredPlan;
   status: Map<number, StepStatus>;
   worldId: string;
   onToggle: (step: number) => void;
-  onClear: () => void;
-  onOpen: () => void;
+  header?: React.ReactNode;
 }) {
   const plan: BreedPlan = stored.plan;
   const byId = useMemo(() => planNodes(plan), [plan]);
@@ -285,6 +337,8 @@ function PlanView({
 
   if (!plan.found || !plan.tree) {
     return (
+      <div className="space-y-4">
+      {header}
       <Card className="border-bad-400/40">
         <div className="font-semibold text-bad-400">No breeding path found</div>
         <div className="mt-1 text-sm text-ink-300">{plan.reason}</div>
@@ -292,6 +346,7 @@ function PlanView({
           Try allowing wild catches, including everyone's pals, or accepting an extra passive.
         </div>
       </Card>
+      </div>
     );
   }
 
@@ -300,19 +355,7 @@ function PlanView({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3 text-xs text-ink-400">
-        <span>
-          Saved plan, made {relativeTime(stored.savedAt)}. Steps tick off by themselves when the result shows up in your save.
-        </span>
-        <span className="ml-auto flex gap-2">
-          <button onClick={onOpen} className="rounded px-2 py-1 hover:bg-ink-800 hover:text-ink-100">
-            Load its settings
-          </button>
-          <button onClick={onClear} className="rounded px-2 py-1 hover:bg-ink-800 hover:text-bad-400">
-            Clear plan
-          </button>
-        </span>
-      </div>
+      {header}
       <Card>
         <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
           <div>

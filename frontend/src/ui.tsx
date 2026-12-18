@@ -153,10 +153,7 @@ export function PassiveSearch({
           <li key={c}>
             <button
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                onPick(c);
-                setQ("");
-              }}
+              onClick={() => onPick(c)}
               className="flex w-full min-w-0 items-center gap-2 px-2 py-1 text-left hover:bg-ink-800"
             >
               <PassiveChip code={c} />

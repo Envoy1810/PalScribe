@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
@@ -22,6 +22,7 @@ from palscribe.breeding.plan import BreedPlan, BreedRequest, to_plan
 from palscribe.breeding.solver import SolveOptions, solve
 from palscribe.gamedata import gamedata
 from palscribe.history import Changes, History, SnapshotSummary
+from palscribe.store import Store
 from palscribe.model.extract import build_world, v
 from palscribe.model.models import Egg, Pal, Player, World, WorldSummary
 from palscribe.save.gvas import parse_gvas
@@ -46,12 +47,13 @@ app = FastAPI(title="PalScribe", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT"],
     allow_headers=["*"],
 )
 
 _cache = WorldCache()
 _history = History()
+_store = Store()
 
 # Live reload: the watcher thread appends (seq, event) here; /api/events streams them.
 _events: list[tuple[int, dict]] = []
@@ -311,3 +313,21 @@ def get_changes(world_id: str, since: int | None = None, until: int | None = Non
     """New, released and levelled pals between two snapshots (default: the last two)."""
     _world(world_id)
     return _history.changes(world_id, since, until)
+
+
+@app.get("/api/store/{name}")
+def get_document(name: str) -> object:
+    """A saved UI document (`chains` or `passive_sets`); null if never saved."""
+    try:
+        return _store.get(name)
+    except KeyError:
+        raise HTTPException(404, f"unknown document {name!r}") from None
+
+
+@app.put("/api/store/{name}")
+def put_document(name: str, value: object = Body(...)) -> dict:
+    try:
+        _store.put(name, value)
+    except KeyError:
+        raise HTTPException(404, f"unknown document {name!r}") from None
+    return {"ok": True}

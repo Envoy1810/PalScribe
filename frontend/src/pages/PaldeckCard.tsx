@@ -3,15 +3,20 @@ import { Link } from "react-router-dom";
 import { useGameData, type Pal, type Player } from "../api";
 import { Card, cx, SectionTitle } from "../ui";
 
-type Filter = "missing" | "progress" | "all";
+type Filter = "missing" | "progress" | "bonus" | "all";
+
+// Capturing a species this many times earns the capture bonus (it was 10 before Palworld 1.0).
+const BONUS_AT = 5;
+const COUNT_TO = 10;
 
 const filterLabel: Record<Filter, string> = {
   missing: "Never captured",
-  progress: "1–9 captures",
+  progress: `1–${BONUS_AT - 1} captures`,
+  bonus: `${BONUS_AT}–${COUNT_TO - 1} captures`,
   all: "All",
 };
 
-/** Every species with this player's capture count. 10 captures earns the capture EXP bonus. */
+/** Every species with this player's capture count, up to 10. The capture bonus comes at 5. */
 export function PaldeckCard({ player, pals, worldId }: { player: Player; pals: Pal[]; worldId: string }) {
   const { data: gd } = useGameData();
   const [filter, setFilter] = useState<Filter>("progress");
@@ -26,9 +31,16 @@ export function PaldeckCard({ player, pals, worldId }: { player: Player; pals: P
   }, [gd, player, pals]);
 
   const captured = rows.filter((r) => r.count > 0).length;
-  const complete = rows.filter((r) => r.count >= 10).length;
+  const bonus = rows.filter((r) => r.count >= BONUS_AT).length;
+  const full = rows.filter((r) => r.count >= COUNT_TO).length;
   const shown = rows.filter((r) =>
-    filter === "missing" ? r.count === 0 : filter === "progress" ? r.count > 0 && r.count < 10 : true,
+    filter === "missing"
+      ? r.count === 0
+      : filter === "progress"
+        ? r.count > 0 && r.count < BONUS_AT
+        : filter === "bonus"
+          ? r.count >= BONUS_AT && r.count < COUNT_TO
+          : true,
   );
 
   return (
@@ -51,9 +63,10 @@ export function PaldeckCard({ player, pals, worldId }: { player: Player; pals: P
         Paldeck
       </SectionTitle>
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+      <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <Progress label="Captured at least once" value={captured} total={rows.length} color="bg-pal-500" />
-        <Progress label="Captured 10 times (capture bonus)" value={complete} total={rows.length} color="bg-gold-400" />
+        <Progress label={`Captured ${BONUS_AT} times (capture bonus)`} value={bonus} total={rows.length} color="bg-gold-400" />
+        <Progress label={`Captured ${COUNT_TO} times`} value={full} total={rows.length} color="bg-ink-400" />
       </div>
 
       <div className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2 lg:grid-cols-4">
@@ -71,14 +84,16 @@ export function PaldeckCard({ player, pals, worldId }: { player: Player; pals: P
               <span className={cx("truncate", r.count === 0 && "text-ink-400")}>{r.name}</span>
             )}
             <span className="ml-auto flex items-center gap-1.5">
-              <span className="h-1 w-10 overflow-hidden rounded-full bg-ink-700">
+              <span className="relative h-1 w-10 overflow-hidden rounded-full bg-ink-700" title={`Capture bonus at ${BONUS_AT}`}>
                 <span
-                  className={cx("block h-full rounded-full", r.count >= 10 ? "bg-gold-400" : "bg-pal-500")}
-                  style={{ width: `${Math.min(10, r.count) * 10}%` }}
+                  className={cx("block h-full rounded-full", r.count >= BONUS_AT ? "bg-gold-400" : "bg-pal-500")}
+                  style={{ width: `${(Math.min(COUNT_TO, r.count) / COUNT_TO) * 100}%` }}
                 />
+                {/* tick at the bonus mark */}
+                <span className="absolute inset-y-0 w-px bg-ink-950" style={{ left: `${(BONUS_AT / COUNT_TO) * 100}%` }} />
               </span>
-              <span className={cx("num w-9 text-right text-xs", r.count >= 10 ? "text-gold-400" : r.count ? "text-ink-300" : "text-ink-600")}>
-                {r.count}/10
+              <span className={cx("num w-9 text-right text-xs", r.count >= BONUS_AT ? "text-gold-400" : r.count ? "text-ink-300" : "text-ink-600")}>
+                {Math.min(r.count, COUNT_TO)}/{COUNT_TO}
               </span>
             </span>
           </div>

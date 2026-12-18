@@ -10,9 +10,10 @@ PalScribe only **reads** saves. It works on a copy of the files and never writes
 - **Breeding planner:**
   - Gives step-by-step chains with the odds per egg, the expected eggs, and which gender each bred pal needs.
   - Uses your pals, base workers, unhatched bred eggs and, optionally, wild catches.
-  - Remembers your plan and ticks steps off by itself when the result shows up in your save.
+  - Quick passive sets for common builds (worker, attacker, mount…), plus your own saved sets.
+  - Keep several chains active at once. The Chains tab shows each one's progress, and steps tick off by themselves when the result shows up in your save.
 - **Eggs:** eggs from the breeding farm already know their hatchling's passives, IVs and moves, so PalScribe shows them before you hatch.
-- **Paldeck:** capture counts for every species, and which ones still need 10 captures.
+- **Paldeck:** capture counts for every species up to 10, with the capture bonus marked at 5.
 - **Live and history:**
   - Pages refresh when the game saves.
   - Each save gets a snapshot, so you can see new catches, level-ups and releases.
@@ -36,7 +37,7 @@ npm run dev
 
 Then open http://localhost:5173. The first load of a world takes about 10 seconds; after that it's cached.
 
-History snapshots are stored in `~/.palscribe/history`. Set `PALSCRIBE_DATA_DIR` to change that.
+Everything PalScribe saves (history snapshots, active chains, passive sets) stays on your computer in `~/.palscribe`. Set `PALSCRIBE_DATA_DIR` to change that.
 
 ## Development
 

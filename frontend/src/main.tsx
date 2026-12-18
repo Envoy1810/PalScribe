@@ -12,6 +12,8 @@ import { BreedingPage } from "./pages/BreedingPage";
 import { GameDataGate } from "./pages/GameDataGate";
 import { EggsPage } from "./pages/EggsPage";
 import { HistoryPage } from "./pages/HistoryPage";
+import { ChainsPage } from "./pages/ChainsPage";
+import { PlayersPage } from "./pages/PlayersPage";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 
@@ -23,8 +25,10 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <DashboardPage /> },
       { path: "pals", element: <PalsPage /> },
+      { path: "players", element: <PlayersPage /> },
       { path: "players/:uid", element: <PlayerPage /> },
       { path: "breeding", element: <BreedingPage /> },
+      { path: "chains", element: <ChainsPage /> },
       { path: "eggs", element: <EggsPage /> },
       { path: "history", element: <HistoryPage /> },
     ],

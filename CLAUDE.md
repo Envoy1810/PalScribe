@@ -13,6 +13,7 @@ Local app that reads Palworld saves (read-only) to track pals and players, and p
   - `palscribe/gamedata/`: species, passives, moves and the breeding table, vendored from Pal Calc (MIT) into `data/`. Regenerate with `scripts/build_gamedata.py`. Lookups ignore case.
   - `palscribe/breeding/`: `rules.py` has the passive odds, `solver.py` the cheapest-first chain search, `plan.py` the API models. See `docs/BREEDING.md`.
   - `palscribe/history.py`: one SQLite snapshot per save version, stored in `PALSCRIBE_DATA_DIR` (default `~/.palscribe/history`), never in the repo. Tests point it at a temp dir (`tests/conftest.py`).
+  - `palscribe/store.py`: JSON documents the UI saves (active breeding chains, passive sets) in `PALSCRIBE_DATA_DIR/store`. Only names in `DOCUMENTS` are allowed. Never use browser localStorage for user data.
   - `palscribe/api/app.py`: FastAPI. All routes live under `/api`. A watcher thread polls the save folders every 3 s. It re-parses changed worlds that were opened, records history, and pushes `world_saved` on `/api/events` (SSE).
 - `docs/SAVE-FORMAT.md`: field reference, verified against a real save. Update it whenever you learn something new about the format.
 

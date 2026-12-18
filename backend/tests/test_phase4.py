@@ -44,3 +44,16 @@ def test_history_records_once_per_save_and_diffs(tmp_path):
     assert [p.instance_id for p in ch.new_pals] == ["c"]
     assert [p.instance_id for p in ch.gone_pals] == ["b"]
     assert [(p.instance_id, p.previous_level, p.level) for p in ch.leveled_pals] == [("a", 1, 3)]
+
+
+def test_store_roundtrip_and_whitelist(tmp_path):
+    import pytest
+
+    from palscribe.store import Store
+
+    s = Store(tmp_path)
+    assert s.get("chains") is None
+    s.put("chains", [{"id": "a", "plan": {"steps": []}}])
+    assert s.get("chains") == [{"id": "a", "plan": {"steps": []}}]
+    with pytest.raises(KeyError):
+        s.put("../evil", 1)

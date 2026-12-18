@@ -255,3 +255,25 @@ export function useLiveReload(worldId: string): Date | null {
   }, [qc, worldId]);
   return lastEvent;
 }
+
+/**
+ * A JSON document saved by the backend under ~/.palscribe/store (never in the browser
+ * or online). `save` updates the screen at once and writes in the background, in order.
+ */
+export function useStoredDoc<T>(name: "chains" | "passive_sets", fallback: T) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["store", name], queryFn: () => get<T | null>(`/api/store/${name}`), staleTime: Infinity });
+  const save = (value: T) => {
+    qc.setQueryData(["store", name], value);
+    writes[name] = (writes[name] ?? Promise.resolve()).then(() =>
+      fetch(`/api/store/${name}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) }).then(
+        (r) => {
+          if (!r.ok) console.error(`Saving ${name} failed: ${r.status}`);
+        },
+        (e) => console.error(`Saving ${name} failed`, e),
+      ),
+    );
+  };
+  return { data: q.data ?? fallback, ready: q.isSuccess, error: q.error, save };
+}
+const writes: Record<string, Promise<void>> = {};

@@ -4,6 +4,7 @@ import { usePals, type LocationKind, type World } from "../api";
 import { locationLabel, relativeTime, statLabel, titleCase } from "../display";
 import { Card, SectionTitle, Stat } from "../ui";
 import { PaldeckCard } from "./PaldeckCard";
+import { PlayerSwitcher } from "./PlayersPage";
 
 export function PlayerPage() {
   const world = useOutletContext<World>();
@@ -31,6 +32,7 @@ export function PlayerPage() {
 
   return (
     <div className="space-y-6">
+      <PlayerSwitcher world={world} />
       <Card>
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div>

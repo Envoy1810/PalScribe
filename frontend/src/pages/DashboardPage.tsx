@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import { usePals, type LocationKind, type World } from "../api";
 import { ivTotal, locationLabel, speciesLabel } from "../display";
+import { PlayerCards } from "./PlayersPage";
 import { Badge, Card, ErrorBox, Loading, PassiveChip, SectionTitle, Stat } from "../ui";
 
 function countBy<T>(items: T[], key: (t: T) => string): [string, number][] {
@@ -66,32 +67,7 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {world.players.map((p) => (
-          <Link key={p.uid} to={`/w/${world.id}/players/${p.uid}`}>
-            <Card className="transition hover:border-pal-600">
-              <div className="flex items-baseline justify-between">
-                <div className="text-lg font-medium">{p.name}</div>
-                <div className="num text-sm text-pal-400">Lv {p.level}</div>
-              </div>
-              <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
-                <div>
-                  <div className="num font-semibold">{p.pal_count}</div>
-                  <div className="text-xs text-ink-400">pals</div>
-                </div>
-                <div>
-                  <div className="num font-semibold">{p.paldeck.unlocked}</div>
-                  <div className="text-xs text-ink-400">paldeck</div>
-                </div>
-                <div>
-                  <div className="num font-semibold">{p.progress.bosses_defeated}</div>
-                  <div className="text-xs text-ink-400">bosses</div>
-                </div>
-              </div>
-            </Card>
-          </Link>
-        ))}
-      </div>
+      <PlayerCards world={world} />
 
       {isLoading && <Loading what="pals" />}
       {error && <ErrorBox error={error} />}

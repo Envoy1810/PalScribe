@@ -15,9 +15,7 @@ export function WorldLayout() {
     <div className="flex min-h-full flex-col">
       <header className="sticky top-0 z-20 border-b border-ink-800 bg-ink-950/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-6 py-3">
-          <Link to="/" className="text-sm font-semibold tracking-widest text-pal-400 uppercase">
-            PalScribe
-          </Link>
+          <span className="text-sm font-semibold tracking-widest text-pal-400 uppercase">PalScribe</span>
           <div className="min-w-40 shrink-0">
             <div className="truncate font-medium">{world?.name ?? "Loading world…"}</div>
             {world && (
@@ -34,6 +32,13 @@ export function WorldLayout() {
               </div>
             )}
           </div>
+          <Link
+            to="/"
+            className="rounded-md border border-ink-700 px-2.5 py-1 text-xs text-ink-300 transition hover:border-pal-500 hover:text-ink-100"
+            title="Pick a different world"
+          >
+            ⇄ Choose world
+          </Link>
           <nav className="ml-auto flex flex-wrap items-center gap-1">
             <NavLink end to={`/w/${worldId}`} className={tab}>
               Overview
@@ -44,17 +49,18 @@ export function WorldLayout() {
             <NavLink to={`/w/${worldId}/breeding`} className={tab}>
               Breeding
             </NavLink>
+            <NavLink to={`/w/${worldId}/chains`} className={tab}>
+              Chains
+            </NavLink>
             <NavLink to={`/w/${worldId}/eggs`} className={tab}>
               Eggs
             </NavLink>
             <NavLink to={`/w/${worldId}/history`} className={tab}>
               History
             </NavLink>
-            {world?.players.map((p) => (
-              <NavLink key={p.uid} to={`/w/${worldId}/players/${p.uid}`} className={tab}>
-                {p.name}
-              </NavLink>
-            ))}
+            <NavLink to={`/w/${worldId}/players`} className={tab}>
+              Players
+            </NavLink>
           </nav>
         </div>
       </header>

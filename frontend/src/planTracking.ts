@@ -1,9 +1,12 @@
-// Breeding plans saved per world in localStorage, and checking their steps
+// Breeding chains saved per world (on this computer, via the backend), and checking their steps
 // against the live save: a step is done once a pal (or bred egg) matching its
 // child shows up that wasn't there when the plan was made.
-import type { BreedPlan, Egg, Pal, PlanPal } from "./api";
+import { useEffect } from "react";
+import { useStoredDoc, type BreedPlan, type Egg, type Pal, type PlanPal } from "./api";
 
 export interface StoredPlan {
+  id: string;
+  active: boolean; // kept active: listed on the Chains page and tracked until removed
   plan: BreedPlan;
   query: string; // the planner's URL params when it was solved
   savedAt: string;
@@ -11,21 +14,64 @@ export interface StoredPlan {
   manual: number[]; // steps ticked by hand
 }
 
-const key = (worldId: string) => `palscribe.plan.${worldId}`;
+/** Per world: every kept chain, plus at most one unkept latest result. */
+export interface WorldChains {
+  chains: StoredPlan[];
+  current: string | null; // the chain shown on the Breeding page
+}
+type ChainsDoc = Record<string, WorldChains>;
 
-export function loadPlan(worldId: string): StoredPlan | null {
-  try {
-    const raw = localStorage.getItem(key(worldId));
-    return raw ? (JSON.parse(raw) as StoredPlan) : null;
-  } catch {
-    return null;
-  }
+const empty: WorldChains = { chains: [], current: null };
+
+/** Breeding chains for one world, saved on this computer by the backend. */
+export function useChains(worldId: string) {
+  const doc = useStoredDoc<ChainsDoc>("chains", {});
+  const mine = doc.data[worldId] ?? empty;
+
+  // One-time move of a plan saved by older versions in the browser's localStorage.
+  useEffect(() => {
+    if (!doc.ready || doc.data[worldId]) return;
+    for (const k of [`palscribe.plan.${worldId}`, `palbot.plan.${worldId}`]) {
+      const raw = localStorage.getItem(k);
+      if (!raw) continue;
+      try {
+        const old = JSON.parse(raw) as Omit<StoredPlan, "id" | "active">;
+        const id = newId();
+        doc.save({ ...doc.data, [worldId]: { chains: [{ ...old, id, active: true }], current: id } });
+      } catch {
+        /* ignore unreadable old data */
+      }
+      localStorage.removeItem(k);
+      break;
+    }
+  }, [doc.ready, worldId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const write = (next: WorldChains) => doc.save({ ...doc.data, [worldId]: next });
+  const patch = (id: string, change: Partial<StoredPlan>) =>
+    write({ ...mine, chains: mine.chains.map((c) => (c.id === id ? { ...c, ...change } : c)) });
+
+  return {
+    ready: doc.ready,
+    current: mine.chains.find((c) => c.id === mine.current) ?? null,
+    active: mine.chains.filter((c) => c.active),
+    /** A new solve result replaces any unkept one and becomes the current chain. */
+    addResult: (c: Omit<StoredPlan, "id" | "active">) => {
+      const id = newId();
+      write({ chains: [...mine.chains.filter((x) => x.active), { ...c, id, active: false }], current: id });
+    },
+    keep: (id: string) => patch(id, { active: true }),
+    toggleStep: (id: string, step: number) => {
+      const c = mine.chains.find((x) => x.id === id);
+      if (!c) return;
+      patch(id, { manual: c.manual.includes(step) ? c.manual.filter((n) => n !== step) : [...c.manual, step] });
+    },
+    show: (id: string | null) => write({ ...mine, current: id }),
+    remove: (id: string) =>
+      write({ chains: mine.chains.filter((c) => c.id !== id), current: mine.current === id ? null : mine.current }),
+  };
 }
 
-export function savePlan(worldId: string, plan: StoredPlan | null) {
-  if (plan) localStorage.setItem(key(worldId), JSON.stringify(plan));
-  else localStorage.removeItem(key(worldId));
-}
+const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 /** Owned pals plus the hatchlings of bred eggs. */
 export function candidatePals(pals: Pal[] | undefined, eggs: Egg[] | undefined): Pal[] {
