@@ -108,6 +108,7 @@ export interface WorldSummary {
   host_level: number | null;
   in_game_day: number | null;
   last_saved: string;
+  shared: boolean; // received from a friend through a share code
 }
 
 export interface World extends WorldSummary {
@@ -401,3 +402,40 @@ export const useWikiPage = (title: string) =>
     staleTime: 30 * 60_000,
     retry: 0,
   });
+
+// --- Sharing worlds with friends through a relay ---------------------------------
+
+export interface SharingStatus {
+  relay: { url: string } | null;
+  worlds: Record<string, { code: string; uploaded_at: number | null; size: number | null; error: string | null }>;
+  subscriptions: {
+    room: string;
+    relay: string;
+    world_id: string | null;
+    synced_at: number | null;
+    checked_at: number | null;
+    error: string | null;
+  }[];
+}
+
+export const useSharing = () =>
+  useQuery({ queryKey: ["sharing"], queryFn: () => get<SharingStatus>("/api/sharing"), refetchInterval: 5000 });
+
+/** Calls a sharing endpoint; throws with the server's message on failure. */
+export async function sharingCall(method: "PUT" | "POST" | "DELETE", path: string, body?: unknown): Promise<SharingStatus> {
+  const res = await fetch(`/api/sharing${path}`, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    let msg = await res.text();
+    try {
+      msg = (JSON.parse(msg) as { detail: string }).detail;
+    } catch {
+      /* plain text */
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<SharingStatus>;
+}

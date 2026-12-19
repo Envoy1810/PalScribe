@@ -1,0 +1,9 @@
+name = "palscribe-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Filled in by `wrangler kv namespace create SAVES` (see README.md).
+[[kv_namespaces]]
+binding = "SAVES"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"

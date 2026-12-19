@@ -29,7 +29,13 @@ def _property(self: FArchiveReader, type_name: str, size: int, path: str, nested
     The value is kept as raw bytes. When it looks like a set of GUIDs, it is also decoded.
     """
     if type_name != "SetProperty" or path in self.custom_properties:
-        return _original_property(self, type_name, size, path, nested_caller_path)
+        if type_name not in _SKIPPABLE or path in self.custom_properties:
+            return _original_property(self, type_name, size, path, nested_caller_path)
+        start = self.data.tell()
+        try:
+            return _original_property(self, type_name, size, path, nested_caller_path)
+        except Exception as e:  # noqa: BLE001
+            return _skip_property(self, type_name, size, path, start, e)
     inner_type = self.fstring()
     _id = self.optional_guid()
     raw = self.read(size)
@@ -38,6 +44,36 @@ def _property(self: FArchiveReader, type_name: str, size: int, path: str, nested
         removed, count = struct.unpack_from("<II", raw, 0)
         if removed == 0 and len(raw) == 8 + 16 * count:
             value["guids"] = [str(PalUUID(raw[8 + 16 * i : 24 + 16 * i])) for i in range(count)]
+    return value
+
+
+# Containers whose payload size is stored up front, so one that doesn't parse can be
+# skipped whole. New Palworld versions add containers the library can't read yet
+# (e.g. RaidBossAreaInstanceSaveDataMap, whose map keys are PalInstanceID structs);
+# skipping them keeps the rest of the save readable.
+_SKIPPABLE = {"MapProperty", "ArrayProperty", "StructProperty"}
+_skipped_paths: set[str] = set()
+
+
+def _skip_property(self: FArchiveReader, type_name: str, size: int, path: str, start: int, error: Exception) -> dict:
+    self.data.seek(start)
+    value: dict[str, Any] = {"type": type_name, "unparsed": True, "path": path}
+    if type_name == "MapProperty":
+        value["key_type"] = self.fstring()
+        value["value_type"] = self.fstring()
+        value["id"] = self.optional_guid()
+    elif type_name == "ArrayProperty":
+        value["array_type"] = self.fstring()
+        value["id"] = self.optional_guid()
+    else:  # StructProperty
+        value["struct_type"] = self.fstring()
+        value["struct_id"] = self.guid()
+        value["id"] = self.optional_guid()
+    value["raw_len"] = len(self.read(size))
+    if path not in _skipped_paths:
+        _skipped_paths.add(path)
+        log.warning("skipped unreadable %s at %s (%s)", type_name, path, str(error)[:120])
+    value["value"] = [] if type_name != "StructProperty" else {}
     return value
 
 

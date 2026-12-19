@@ -6,7 +6,7 @@ Local app that reads Palworld saves (read-only) to track pals and players, and p
 - `backend/` is Python 3.12, managed with uv. Run `uv run palscribe` to serve the API at http://127.0.0.1:8000.
   - `palscribe/save/`: decoding saves.
     - `sav.py` handles PlM (Oodle) and PlZ decompression.
-    - `gvas.py` patches palworld-save-tools 0.24 for Palworld 1.0: it adds SetProperty and makes the decoders fail-soft.
+    - `gvas.py` patches palworld-save-tools 0.24 for Palworld 1.0: it adds SetProperty and makes the decoders fail-soft. A Map, Array or Struct property that doesn't parse is skipped by its stored size and logged once (e.g. `RaidBossAreaInstanceSaveDataMap…BaseCampWorkerSpawnedByPlayerMap`, keyed by PalInstanceID structs).
     - `loader.py` copies the files to a temp folder, parses them, and caches by mtime.
     - `locate.py` finds worlds. The root is `PALSCRIBE_SAVE_ROOT`, else the folder chosen in the app (`settings` store document), else the Steam folder. `find_worlds` accepts the SaveGames, account or world folder.
     - `pick.py` shows a native folder dialog: the pywebview one in the desktop app, else PowerShell's.
@@ -16,6 +16,7 @@ Local app that reads Palworld saves (read-only) to track pals and players, and p
   - `palscribe/breeding/`: `rules.py` has the passive odds, `solver.py` the cheapest-first chain search, `plan.py` the API models. See `docs/BREEDING.md`.
   - `palscribe/history.py`: one SQLite snapshot per save version, stored in `PALSCRIBE_DATA_DIR` (default `~/.palscribe/history`), never in the repo. Tests point it at a temp dir (`tests/conftest.py`).
   - `palscribe/desktop.py`: entry point of the portable `PalScribe.exe`. It runs the server on a free 127.0.0.1 port and opens a pywebview (WebView2) window, or the browser as a fallback. `app.py` serves the built UI (`frontend/dist`, or `ui/` inside the exe) when it exists. Build with `backend/packaging/build.ps1`, which runs PyInstaller with `palscribe.spec` (one file, windowed, no UPX).
+  - `palscribe/sharing.py`: shares a world with friends through the relay in `relay/` (a Cloudflare Worker with KV; see `relay/README.md`). The host packs the save files (not `backup/`), encrypts them with AES-GCM, and uploads at most every 2 min. Friends poll every 30 s and unpack into `PALSCRIBE_DATA_DIR/shared/<room>/<world id>`. `locate.all_worlds()` lists those next to local worlds, with `shared=True`. The relay URL, upload key and share keys live in the `sharing`/`subscriptions` store documents (`store.INTERNAL`), never served through `/api/store`. HTTPS goes through `truststore` (the Windows certificate store), because Python's own roots reject workers.dev's Let's Encrypt YE2 chain.
   - `palscribe/store.py`: JSON documents the UI saves (active breeding chains, passive sets) in `PALSCRIBE_DATA_DIR/store`. Only names in `DOCUMENTS` are allowed. Never use browser localStorage for user data.
   - `palscribe/api/app.py`: FastAPI. All routes live under `/api`. A watcher thread polls the save folders every 3 s. It re-parses changed worlds that were opened, records history, and pushes `world_saved` on `/api/events` (SSE).
 - `docs/SAVE-FORMAT.md`: field reference, verified against a real save. Update it whenever you learn something new about the format.

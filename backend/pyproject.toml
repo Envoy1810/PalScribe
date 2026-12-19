@@ -5,11 +5,13 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "cryptography>=44",
     "fastapi>=0.168.3",
     "numpy>=2.5.5",
     "palworld-save-tools>=0.24.0",
     "pydantic>=2.14.4",
     "pyooz>=0.0.8",
+    "truststore>=0.10",
     "uvicorn[standard]>=0.58.0",
 ]
 

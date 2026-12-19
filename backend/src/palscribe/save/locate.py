@@ -30,6 +30,7 @@ class WorldPath:
     steam_id: str
     world_id: str
     path: Path
+    shared: bool = False  # a copy received from a friend through the relay (see palscribe.sharing)
 
     @property
     def level(self) -> Path:
@@ -68,5 +69,30 @@ def find_worlds(root: Path | None = None) -> list[WorldPath]:
                     worlds.append(WorldPath(child.name, world.name, world))
     except OSError:  # unplugged drive, no permission...
         return worlds
+    worlds.sort(key=lambda w: w.mtime(), reverse=True)
+    return worlds
+
+
+def shared_root() -> Path:
+    """Where worlds received from friends are unpacked: one folder per share."""
+    from palscribe.history import data_dir
+
+    return data_dir() / "shared"
+
+
+def all_worlds() -> list[WorldPath]:
+    """Local worlds plus worlds friends share with this PC, newest first.
+
+    A local world wins if the same world id is also shared (e.g. you added your
+    own share code).
+    """
+    local = find_worlds()
+    ids = {w.world_id for w in local}
+    shared = [
+        WorldPath(w.steam_id, w.world_id, w.path, shared=True)
+        for w in find_worlds(shared_root())
+        if w.world_id not in ids
+    ]
+    worlds = local + shared
     worlds.sort(key=lambda w: w.mtime(), reverse=True)
     return worlds

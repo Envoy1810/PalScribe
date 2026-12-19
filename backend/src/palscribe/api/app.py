@@ -27,14 +27,15 @@ from palscribe.breeding.solver import SolveOptions, solve
 from palscribe.gamedata import gamedata
 from palscribe.gamedata.encyclopedia import encyclopedia, parents
 from palscribe.history import Changes, History, SnapshotSummary
-from palscribe.store import Store
+from palscribe.store import DOCUMENTS, Store
 from palscribe.model.extract import build_world, v
 from palscribe.model.models import Egg, Pal, Player, World, WorldSummary
 from palscribe.save.gvas import parse_gvas
 from palscribe.save.loader import WorldCache
-from palscribe.save.locate import WorldPath, default_save_root, find_worlds, standard_save_root
+from palscribe.save.locate import WorldPath, all_worlds, default_save_root, find_worlds, standard_save_root
 from palscribe.save.pick import pick_folder
 from palscribe.save.sav import read_sav
+from palscribe.sharing import ShareError, Sharing
 
 log = logging.getLogger(__name__)
 WATCH_INTERVAL = 3.0  # seconds between save-folder checks
@@ -45,6 +46,7 @@ async def lifespan(_: FastAPI):
     stop = threading.Event()
     thread = threading.Thread(target=_watch, args=(stop,), name="palscribe-watch", daemon=True)
     thread.start()
+    threading.Thread(target=_sharing.run, args=(stop,), name="palscribe-share", daemon=True).start()
     yield
     stop.set()
 
@@ -53,13 +55,14 @@ app = FastAPI(title="PalScribe", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["GET", "POST", "PUT"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
 
 _cache = WorldCache()
 _history = History()
 _store = Store()
+_sharing = Sharing(_store)
 
 # Live reload: the watcher thread appends (seq, event) here; /api/events streams them.
 _events: list[tuple[int, dict]] = []
@@ -89,7 +92,7 @@ def _watch(stop: threading.Event) -> None:
     pending: dict[str, float] = {}
     while not stop.wait(WATCH_INTERVAL):
         try:
-            for w in find_worlds():
+            for w in all_worlds():
                 mtime = w.mtime()
                 if w.world_id not in seen:
                     seen[w.world_id] = mtime
@@ -109,7 +112,7 @@ def _watch(stop: threading.Event) -> None:
 
 
 def _world_path(world_id: str) -> WorldPath:
-    for w in find_worlds():
+    for w in all_worlds():
         if w.world_id == world_id:
             return w
     raise HTTPException(404, f"world {world_id} not found")
@@ -136,12 +139,13 @@ def _summary(w: WorldPath) -> WorldSummary:
         host_level=v(meta.get("HostPlayerLevel")),
         in_game_day=v(meta.get("InGameDay")),
         last_saved=datetime.fromtimestamp(w.mtime(), tz=timezone.utc),
+        shared=w.shared,
     )
 
 
 @app.get("/api/worlds", response_model=list[WorldSummary])
 def list_worlds() -> list[WorldSummary]:
-    return [_summary(w) for w in find_worlds()]
+    return [_summary(w) for w in all_worlds()]
 
 
 @app.get("/api/worlds/{world_id}", response_model=World, response_model_exclude={"pals", "eggs"})
@@ -324,6 +328,8 @@ def get_changes(world_id: str, since: int | None = None, until: int | None = Non
 @app.get("/api/store/{name}")
 def get_document(name: str) -> object:
     """A saved UI document (`chains` or `passive_sets`); null if never saved."""
+    if name not in DOCUMENTS:
+        raise HTTPException(404, f"unknown document {name!r}")
     try:
         return _store.get(name)
     except KeyError:
@@ -332,6 +338,8 @@ def get_document(name: str) -> object:
 
 @app.put("/api/store/{name}")
 def put_document(name: str, value: object = Body(...)) -> dict:
+    if name not in DOCUMENTS:
+        raise HTTPException(404, f"unknown document {name!r}")
     try:
         _store.put(name, value)
     except KeyError:
@@ -484,6 +492,63 @@ def pick_save_folder() -> dict:
     return {"path": pick_folder(str(default_save_root()))}
 
 
+# --- Sharing worlds with friends (see palscribe.sharing and relay/) ---------------
+
+
+class RelaySettings(BaseModel):
+    url: str | None  # None turns sharing off
+    upload_key: str | None = None
+
+
+class ShareCodeIn(BaseModel):
+    code: str
+
+
+def _share_call(fn, *args):
+    try:
+        return fn(*args)
+    except ShareError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.get("/api/sharing")
+def sharing_status() -> dict:
+    return _sharing.status()
+
+
+@app.put("/api/sharing/relay")
+def set_relay(body: RelaySettings) -> dict:
+    _share_call(_sharing.set_relay, body.url, body.upload_key)
+    return _sharing.status()
+
+
+@app.post("/api/sharing/worlds/{world_id}")
+def share_world(world_id: str) -> dict:
+    w = _world_path(world_id)
+    if w.shared:
+        raise HTTPException(400, "This world was shared with you; only its host can share it")
+    _share_call(_sharing.share, world_id)
+    return _sharing.status()
+
+
+@app.delete("/api/sharing/worlds/{world_id}")
+def unshare_world(world_id: str) -> dict:
+    _sharing.unshare(world_id)
+    return _sharing.status()
+
+
+@app.post("/api/sharing/subscriptions")
+def add_subscription(body: ShareCodeIn) -> dict:
+    _share_call(_sharing.subscribe, body.code)
+    return _sharing.status()
+
+
+@app.delete("/api/sharing/subscriptions/{room}")
+def remove_subscription(room: str) -> dict:
+    _sharing.unsubscribe(room)
+    return _sharing.status()
+
+
 # --- The built web UI ------------------------------------------------------
 # The desktop build (and `uv run palscribe` after `npm run build`) serves the UI
 # from the same server, so the app is one program on one port. In development,
@@ -515,5 +580,8 @@ if _UI:
             raise HTTPException(404)
         file = (_UI / path).resolve()
         if path and file.is_file() and file.is_relative_to(_UI.resolve()):
-            return FileResponse(file)
-        return FileResponse(_UI / "index.html")  # client-side routes like /w/<id>/pals
+            # Built assets have content hashes in their names, so they can be cached for good.
+            cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+            return FileResponse(file, headers={"Cache-Control": cache})
+        # index.html must be revalidated, or an updated exe keeps showing the old UI.
+        return FileResponse(_UI / "index.html", headers={"Cache-Control": "no-cache"})  # client routes like /w/<id>/pals

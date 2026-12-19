@@ -232,3 +232,7 @@ then either:
 - **Full eggs:** eggs from the breeding farm, including mutation eggs (29 of 471). They hold `Gender`, `Rank`, `Talent_HP/Shot/Defense`, `PassiveSkillList`, `EquipWaza`, `MasteredWaza` and `FullStomach`. So the hatchling's IVs and passives are known before hatching.
 
 `palscribe.save.gvas.parse_egg_trailer` decodes both forms. `extract._eggs` builds `Egg` models; for full eggs, the hatchling is a `Pal` with `location.kind == "egg"`.
+
+## RaidBossAreaInstanceSaveDataMap (seen December 2026)
+
+This appears in `worldSaveData` after a raid boss event at a base. Each value has `BaseCampWorkerIndividualIds` and `BaseCampWorkerSpawnedByPlayerMap`. The latter is a MapProperty with StructProperty keys and values, whose keys are PalInstanceID-like property lists (`PlayerUId`, `InstanceId`, `DebugName`). palworld-save-tools reads untyped struct map keys as a raw Guid, which breaks the parse. `gvas.py` now skips the map by its stored size. PalScribe doesn't use it.

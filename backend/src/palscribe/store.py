@@ -15,8 +15,11 @@ from typing import Any
 
 from palscribe.history import data_dir
 
-# Documents the UI may read and write. Anything else is rejected.
+# Documents the UI may read and write through /api/store. Anything else is rejected.
 DOCUMENTS = {"chains", "passive_sets", "settings"}
+# Documents only the backend uses. They hold secrets (relay upload key, share keys),
+# so they are never served through /api/store.
+INTERNAL = {"sharing", "subscriptions"}
 
 
 class Store:
@@ -25,7 +28,7 @@ class Store:
         self._lock = threading.Lock()
 
     def _path(self, name: str) -> Path:
-        if name not in DOCUMENTS:
+        if name not in DOCUMENTS and name not in INTERNAL:
             raise KeyError(name)
         return self.root / f"{name}.json"
 

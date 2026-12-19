@@ -3,6 +3,7 @@ import { useWorlds } from "../api";
 import { relativeTime } from "../display";
 import { cx, ErrorBox, Loading } from "../ui";
 import { SaveFolderPicker } from "./SaveFolderPicker";
+import { SharingPanel } from "./SharingPanel";
 
 export function WorldsPage() {
   const { data, error, isLoading } = useWorlds();
@@ -32,6 +33,11 @@ export function WorldsPage() {
               <div className="flex items-center gap-2">
                 <span className="text-lg font-medium group-hover:text-pal-400">{w.name ?? w.id}</span>
                 {i === 0 && <span className="rounded bg-pal-500/15 px-1.5 text-[11px] text-pal-400">latest</span>}
+                {w.shared && (
+                  <span className="rounded bg-sky-500/15 px-1.5 text-[11px] text-sky-300" title="A live copy shared by the host through a share code">
+                    shared with you
+                  </span>
+                )}
               </div>
               <div className="mt-0.5 text-sm text-ink-400">
                 Host {w.host_name ?? "?"} · Lv {w.host_level ?? "?"} · Day {w.in_game_day ?? "?"}
@@ -45,6 +51,11 @@ export function WorldsPage() {
         ))}
       </div>
       {data && <div className="mt-6">{<SaveFolderPicker prominent={data.length === 0} />}</div>}
+      {data && (
+        <div className="mt-4">
+          <SharingPanel worlds={data} />
+        </div>
+      )}
     </div>
   );
 }

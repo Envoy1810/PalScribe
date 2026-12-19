@@ -1,0 +1,43 @@
+# PalScribe relay
+
+A tiny Cloudflare Worker that lets a host share a Palworld world with friends.
+Only the **host** needs one; friends just paste the share code.
+
+How it works:
+- The host's PalScribe zips the world's save files (not Palworld's `backup` folder) and encrypts them with AES-256-GCM. The key is random per shared world.
+- It then uploads the encrypted file here, at most once every 2 minutes while the save keeps changing. Uploads need the relay's secret `UPLOAD_KEY`.
+- The share code holds the relay address, a random room id and the decryption key. Friends' PalScribe checks the room every 30 s and downloads new versions.
+- The relay stores only ciphertext in Workers KV, one value per shared world (about 2 MB).
+
+Fits easily in Cloudflare's free Workers plan, which needs no card: 100,000 requests and 1,000 KV writes a day.
+
+## Set up your own (about 10 minutes, once)
+
+You need Node.js for `npx`, or you can do the same steps in the Cloudflare dashboard.
+
+```sh
+cd relay
+npx wrangler login                      # approve in the browser
+npx wrangler kv namespace create SAVES  # copy the id it prints
+cp wrangler.toml wrangler.local.toml    # put that id in wrangler.local.toml
+npx wrangler deploy --config wrangler.local.toml
+npx wrangler secret put UPLOAD_KEY --config wrangler.local.toml   # paste a long random string
+```
+
+`wrangler deploy` prints the address, e.g. `https://palscribe-relay.<you>.workers.dev`.
+If your account has no workers.dev subdomain yet, pick one when asked, or in the dashboard under Workers & Pages.
+
+In PalScribe, open the world list. Under **Play together → Share your worlds**, enter the address and the upload key, then click **Share** next to a world and send the code to your friends.
+
+## API
+
+| Method and path | Auth | Purpose |
+|---|---|---|
+| `GET /v1` | none | `{"service":"palscribe-relay","version":1}` |
+| `GET /v1/auth` | upload key | 200 if the key is right |
+| `PUT /v1/rooms/<room>` | upload key | store an encrypted world (max 24 MB) |
+| `GET /v1/rooms/<room>/meta` | none | `{"version","size"}` of the latest upload |
+| `GET /v1/rooms/<room>` | none | the encrypted world; header `x-version` |
+| `DELETE /v1/rooms/<room>` | upload key | stop sharing |
+
+Room ids are random (18 bytes), and the content is unreadable without the key in the share code.

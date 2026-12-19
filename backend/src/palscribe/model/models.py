@@ -125,6 +125,7 @@ class WorldSummary(BaseModel):
     host_level: int | None = None
     in_game_day: int | None = None
     last_saved: datetime
+    shared: bool = False  # received from a friend through a share code
 
 
 class World(WorldSummary):
