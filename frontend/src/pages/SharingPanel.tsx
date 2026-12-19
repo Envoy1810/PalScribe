@@ -100,39 +100,78 @@ function Shares({ status, local, busy, run }: { status: SharingStatus; local: Wo
   const [editing, setEditing] = useState(false);
   const [url, setUrl] = useState("");
   const [key, setKey] = useState("");
+  const [token, setToken] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
 
   if (!status.relay || editing) {
     return (
       <div>
         <div className="mb-1 text-xs font-medium tracking-wide text-ink-300 uppercase">Share your worlds</div>
-        <p className="mb-2 text-xs text-ink-400">
-          Hosts need a relay: a free Cloudflare Worker that passes the encrypted save to friends. Set one up once (see
-          relay/README.md in the PalScribe repository), then enter its address and upload key here. Friends don't need this.
+        <p className="mb-3 text-xs text-ink-400">
+          To share a world you host, PalScribe sets up a free relay in your own Cloudflare account. It passes the encrypted save
+          to your friends. Friends don't need this, only the code.
         </p>
+        <ol className="mb-3 space-y-2 text-xs text-ink-300">
+          <li>
+            <span className="text-ink-100">1.</span>{" "}
+            <a href={status.token_url} target="_blank" rel="noreferrer" className="text-pal-400 hover:underline">
+              Open Cloudflare's token page ↗
+            </a>{" "}
+            (sign up free with just an email if you have no account). The permissions are already filled in: scroll down and
+            click <b>Continue to summary</b>, then <b>Create token</b>. (If the form opens empty, use the{" "}
+            <b>Edit Cloudflare Workers</b> template instead.)
+          </li>
+          <li>
+            <span className="text-ink-100">2.</span> Copy the token and paste it here. PalScribe uses it once to set up the
+            relay and doesn't keep it; you can delete it on that page afterwards.
+          </li>
+        </ol>
         <form
-          className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
+          className="flex gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (await run("PUT", "/relay", { url, upload_key: key })) {
+            if (await run("POST", "/relay/setup", { token })) {
               setEditing(false);
-              setKey("");
+              setToken("");
             }
           }}
         >
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Relay address (…workers.dev)" className="rounded-md border border-ink-700 bg-ink-850 px-2 py-1.5 text-xs placeholder:text-ink-600" />
-          <input value={key} onChange={(e) => setKey(e.target.value)} type="password" placeholder="Upload key" className="rounded-md border border-ink-700 bg-ink-850 px-2 py-1.5 text-xs placeholder:text-ink-600" />
-          <span className="flex gap-1">
-            <button disabled={busy || !url.trim() || !key.trim()} className={cx(btn, "border border-pal-600 text-pal-400 hover:bg-pal-500/10")}>
+          <input
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            type="password"
+            placeholder="Cloudflare API token"
+            className="min-w-0 flex-1 rounded-md border border-ink-700 bg-ink-850 px-2 py-1.5 text-xs placeholder:text-ink-600"
+          />
+          <button disabled={busy || !token.trim()} className={cx(btn, "border border-pal-600 text-pal-400 hover:bg-pal-500/10")}>
+            {busy ? "Setting up…" : "Set up my relay"}
+          </button>
+          {editing && (
+            <button type="button" onClick={() => setEditing(false)} className={cx(btn, "text-ink-400")}>
+              Cancel
+            </button>
+          )}
+        </form>
+
+        <details className="mt-3 text-xs text-ink-400">
+          <summary className="cursor-pointer hover:text-ink-300">I already have a relay</summary>
+          <form
+            className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (await run("PUT", "/relay", { url, upload_key: key })) {
+                setEditing(false);
+                setKey("");
+              }
+            }}
+          >
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Relay address (…workers.dev)" className="rounded-md border border-ink-700 bg-ink-850 px-2 py-1.5 text-xs placeholder:text-ink-600" />
+            <input value={key} onChange={(e) => setKey(e.target.value)} type="password" placeholder="Upload key" className="rounded-md border border-ink-700 bg-ink-850 px-2 py-1.5 text-xs placeholder:text-ink-600" />
+            <button disabled={busy || !url.trim() || !key.trim()} className={cx(btn, "border border-ink-700 text-ink-300 hover:border-pal-600")}>
               Connect
             </button>
-            {editing && (
-              <button type="button" onClick={() => setEditing(false)} className={cx(btn, "text-ink-400")}>
-                Cancel
-              </button>
-            )}
-          </span>
-        </form>
+          </form>
+        </details>
       </div>
     );
   }
@@ -148,6 +187,12 @@ function Shares({ status, local, busy, run }: { status: SharingStatus; local: Wo
           </button>
         </div>
       </div>
+      {!status.relay.ready && (
+        <div className="mb-2 rounded-md border border-gold-400/30 bg-gold-400/5 px-3 py-2 text-xs text-gold-400">
+          Your relay is set up. Cloudflare is still preparing its address, which can take a few minutes for a new account.
+          You can share worlds now; uploads start on their own once it's ready.
+        </div>
+      )}
       {local.map((w) => {
         const share = status.worlds[w.id];
         return (

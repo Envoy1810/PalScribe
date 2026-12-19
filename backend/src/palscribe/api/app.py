@@ -500,6 +500,10 @@ class RelaySettings(BaseModel):
     upload_key: str | None = None
 
 
+class RelaySetup(BaseModel):
+    token: str  # Cloudflare API token; used once, never stored
+
+
 class ShareCodeIn(BaseModel):
     code: str
 
@@ -513,7 +517,16 @@ def _share_call(fn, *args):
 
 @app.get("/api/sharing")
 def sharing_status() -> dict:
-    return _sharing.status()
+    from palscribe.relay_setup import TOKEN_URL
+
+    return {**_sharing.status(), "token_url": TOKEN_URL}
+
+
+@app.post("/api/sharing/relay/setup")
+def setup_relay(body: RelaySetup) -> dict:
+    """Deploy the relay Worker to the host's own Cloudflare account."""
+    _share_call(_sharing.setup_relay, body.token)
+    return sharing_status()
 
 
 @app.put("/api/sharing/relay")

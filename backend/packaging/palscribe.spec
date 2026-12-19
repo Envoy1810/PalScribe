@@ -11,6 +11,7 @@ assert (UI / "index.html").is_file(), "Build the UI first: cd frontend; npm run 
 
 datas = [
     (str(BACKEND / "src" / "palscribe" / "gamedata" / "data"), "palscribe/gamedata/data"),
+    (str(BACKEND / "src" / "palscribe" / "relay"), "palscribe/relay"),  # Worker code for one-click relay setup
     (str(UI), "ui"),
 ]
 datas += collect_data_files("palworld_save_tools")

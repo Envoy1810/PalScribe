@@ -116,3 +116,36 @@ def test_store_hides_sharing_secrets_from_the_ui(tmp_path):
     c = TestClient(app)
     assert c.get("/api/store/sharing").status_code == 404
     assert c.put("/api/store/subscriptions", json={}).status_code == 404
+
+
+def test_deploy_relay_calls(monkeypatch):
+    """deploy_relay creates storage, uploads the Worker with both bindings, and enables workers.dev."""
+    from palscribe import relay_setup
+
+    calls = []
+
+    def fake_call(self, method, path, body=None, *, raw=None, content_type=None):
+        calls.append((method, path.split("?")[0]))
+        if path.startswith("/accounts?"):
+            return [{"id": "acc"}]
+        if path.endswith("/storage/kv/namespaces?per_page=100"):
+            return []
+        if path.endswith("/storage/kv/namespaces"):
+            return {"id": "ns1"}
+        if "/workers/scripts/" in path and method == "PUT":
+            assert b'"namespace_id": "ns1"' in raw and b'"name": "UPLOAD_KEY"' in raw
+            assert b"palscribe-relay" in raw and content_type.startswith("multipart/form-data")
+            return {}
+        if path.endswith("/workers/subdomain") and method == "GET":
+            raise relay_setup._CFError(10007, "no subdomain", path)
+        if path.endswith("/workers/subdomain") and method == "PUT":
+            return {"subdomain": body["subdomain"]}
+        return {}
+
+    monkeypatch.setattr(relay_setup._CF, "call", fake_call)
+    r = relay_setup.deploy_relay("tok")
+    assert r["url"].startswith("https://palscribe-relay.palscribe-") and r["url"].endswith(".workers.dev")
+    assert len(r["upload_key"]) >= 40
+    assert ("POST", "/accounts/acc/workers/scripts/palscribe-relay/subdomain") in calls
+    with pytest.raises(ShareError):
+        relay_setup.deploy_relay("  ")

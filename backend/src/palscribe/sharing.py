@@ -276,8 +276,48 @@ class Sharing:
             else:
                 url = normalize_url(url)
                 check_relay(url, upload_key or "")
-                d["relay"] = {"url": url, "upload_key": upload_key}
+                d["relay"] = {"url": url, "upload_key": upload_key, "ready": True}
             self.store.put("sharing", d)
+
+    def setup_relay(self, token: str) -> None:
+        """Deploy a relay to the host's Cloudflare account with an API token and use it.
+
+        A brand-new workers.dev address can take a few minutes to get its certificate,
+        so the relay is saved as not ready; tick() checks it and starts uploading once
+        it answers.
+        """
+        from palscribe.relay_setup import deploy_relay
+
+        relay = deploy_relay(token)
+        with self._lock:
+            d = self._sharing()
+            d["relay"] = {"url": relay["url"], "upload_key": relay["upload_key"], "ready": False}
+            # Existing shares keep their codes when the address is unchanged.
+            self.store.put("sharing", d)
+        self._relay_checked = 0.0
+        self._wake.set()
+
+    def _check_pending_relay(self) -> bool:
+        """True when the relay is usable. A pending one is re-checked every 20 s."""
+        d = self._sharing()
+        relay = d["relay"]
+        if not relay:
+            return False
+        if relay.get("ready", True):
+            return True
+        if _now() - getattr(self, "_relay_checked", 0.0) < 20:
+            return False
+        self._relay_checked = _now()
+        try:
+            check_relay(relay["url"], relay["upload_key"])
+        except ShareError:
+            return False
+        with self._lock:
+            d = self._sharing()
+            if d["relay"] and d["relay"]["url"] == relay["url"]:
+                d["relay"]["ready"] = True
+                self.store.put("sharing", d)
+        return True
 
     def share(self, world_id: str) -> str:
         with self._lock:
@@ -322,6 +362,8 @@ class Sharing:
                 continue
             if _now() - entry.get("uploaded_at", 0) < UPLOAD_EVERY and entry.get("uploaded_mtime"):
                 continue
+            if entry.get("error") and _now() - entry.get("error_at", 0) < 30:
+                continue  # back off after a failed upload
             share = ShareCode(entry["url"], entry["room"], _unb64(entry["key"]))
             try:
                 data, mtime = pack(w)
@@ -403,7 +445,7 @@ class Sharing:
         for w in find_worlds(shared_root()):
             shared_world_names[w.steam_id] = w.world_id
         return {
-            "relay": {"url": relay["url"]} if relay else None,
+            "relay": {"url": relay["url"], "ready": relay.get("ready", True)} if relay else None,
             "worlds": {
                 wid: {
                     "code": self.code_for(e),
@@ -437,7 +479,7 @@ class Sharing:
             self._wake.clear()
 
     def tick(self) -> None:
-        if self._sharing()["worlds"]:
+        if self._sharing()["worlds"] and self._check_pending_relay():
             self._upload_due({w.world_id: w for w in find_worlds()})
         for room in list(self._subs()):
             if _now() - self._last_poll.get(room, 0) >= POLL_EVERY:

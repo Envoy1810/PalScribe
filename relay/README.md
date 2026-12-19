@@ -1,7 +1,7 @@
 # PalScribe relay
 
 A tiny Cloudflare Worker that lets a host share a Palworld world with friends.
-Only the **host** needs one; friends just paste the share code.
+Only the **host** needs one, in their own free Cloudflare account. Friends just paste the share code.
 
 How it works:
 - The host's PalScribe zips the world's save files (not Palworld's `backup` folder) and encrypts them with AES-256-GCM. The key is random per shared world.
@@ -11,7 +11,22 @@ How it works:
 
 Fits easily in Cloudflare's free Workers plan, which needs no card: 100,000 requests and 1,000 KV writes a day.
 
-## Set up your own (about 10 minutes, once)
+## Set up from PalScribe (about 3 minutes, once)
+
+In PalScribe, open the world list and go to **Play together → Share your worlds**:
+
+1. Click **Open Cloudflare's token page**. Sign up for free first if you have no account; it needs only an email. The token form opens with *Workers Scripts: Edit*, *Workers KV Storage: Edit* and *Account Settings: Read* filled in. If it opens empty, pick the **Edit Cloudflare Workers** template. Create the token.
+2. Paste the token and click **Set up my relay**.
+
+PalScribe then uses the Cloudflare API (`palscribe/relay_setup.py`) to:
+- create a KV namespace;
+- upload the Worker (`backend/src/palscribe/relay/worker.js`) with a random `UPLOAD_KEY`;
+- register a workers.dev subdomain if the account has none;
+- turn the relay on.
+
+The token isn't stored, so you can delete it in the dashboard afterwards. A brand-new workers.dev address can take a few minutes to get its certificate. PalScribe waits and starts uploading on its own.
+
+## Set up by hand with wrangler
 
 You need Node.js for `npx`, or you can do the same steps in the Cloudflare dashboard.
 

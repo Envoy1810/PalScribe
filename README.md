@@ -16,7 +16,7 @@ PalScribe only **reads** saves. It works on a copy of the files and never writes
 - **Paldeck:** capture counts for every species up to 10, with the capture bonus marked at 5.
 - **Pal encyclopedia:** every pal, caught or not, on one page each: elements, partner skill with its values at each level (e.g. 30% / 40% / 50% / 60% / 80%), work suitability, active skills, stats with alpha values, and which parent pairs breed it. A **Breed this pal** button opens the planner.
 - **Wiki:** search the Palworld Wiki and read its pages inside the app (needs internet).
-- **Play together:** a multiplayer world is saved only on the host's PC. The host can share it with a code through their own free Cloudflare relay (see [relay/README.md](relay/README.md)). Friends paste the code, and their PalScribe keeps a live copy that updates within a couple of minutes of each save. Saves are encrypted end to end.
+- **Play together:** a multiplayer world is saved only on the host's PC. The host can share it with a code through their own free Cloudflare relay. PalScribe sets it up from a Cloudflare API token in about 3 minutes (see [relay/README.md](relay/README.md)). Friends paste the code, and their PalScribe keeps a live copy that updates within a couple of minutes of each save. Saves are encrypted end to end.
 - **Live and history:**
   - Pages refresh when the game saves.
   - Each save gets a snapshot, so you can see new catches, level-ups and releases.

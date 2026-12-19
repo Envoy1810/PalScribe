@@ -1,5 +1,6 @@
 name = "palscribe-relay"
-main = "worker.js"
+# The Worker code ships inside PalScribe (the app deploys it itself); wrangler uses the same file.
+main = "../backend/src/palscribe/relay/worker.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
 

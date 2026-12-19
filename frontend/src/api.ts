@@ -406,7 +406,8 @@ export const useWikiPage = (title: string) =>
 // --- Sharing worlds with friends through a relay ---------------------------------
 
 export interface SharingStatus {
-  relay: { url: string } | null;
+  relay: { url: string; ready: boolean } | null;
+  token_url: string; // Cloudflare "Create API token" page with the relay's permissions filled in
   worlds: Record<string, { code: string; uploaded_at: number | null; size: number | null; error: string | null }>;
   subscriptions: {
     room: string;
