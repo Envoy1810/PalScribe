@@ -147,7 +147,7 @@ export interface GameData {
 export interface BreedRequest {
   target: string;
   passives: string[];
-  owner: string | null;
+  owners: string[] | null; // null = everyone's pals
   include_base: boolean;
   allow_wild: boolean;
   include_eggs: boolean;

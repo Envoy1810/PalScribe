@@ -66,3 +66,30 @@ def test_pal_detail_roundtrip(client, world_id):
     pal = client.get(f"/api/worlds/{world_id}/pals", params={"limit": 1}).json()[0]
     detail = client.get(f"/api/worlds/{world_id}/pals/{pal['instance_id']}").json()
     assert detail == pal
+
+
+def test_breeding_uses_only_chosen_players(client, world_id):
+    """`owners` limits owned pals to those players (base workers aside); `owner` still works."""
+    world = client.get(f"/api/worlds/{world_id}").json()
+    pals = client.get(f"/api/worlds/{world_id}/pals").json()
+    # An owned pal with at most 3 passives is itself a valid result when 3 extra passives are allowed.
+    species = next(
+        p["species"]
+        for p in pals
+        if p["location"]["kind"] != "base" and p["owner_uid"] and not p["species"].upper().startswith("BOSS_") and len(p["passives"]) <= 3
+    )
+    uid = next(p["owner_uid"] for p in pals if p["species"] == species and p["location"]["kind"] != "base")
+    others = [p["uid"] for p in world["players"] if p["uid"] != uid]
+    req = {"target": species, "passives": [], "include_base": False, "include_eggs": False, "max_final_junk": 3}
+
+    def owned(plan):
+        return [n for n in [plan["tree"]] if n and n["kind"] == "owned"]
+
+    mine = client.post(f"/api/worlds/{world_id}/breeding/solve", json={**req, "owners": [uid]}).json()
+    assert mine["found"], mine["reason"]
+    assert owned(mine) and owned(mine)[0]["pal"]["owner_uid"] == uid
+    legacy = client.post(f"/api/worlds/{world_id}/breeding/solve", json={**req, "owner": uid}).json()
+    assert legacy["found"] and owned(legacy)
+    if others and not any(p["species"] == species and p["owner_uid"] in others for p in pals):
+        theirs = client.post(f"/api/worlds/{world_id}/breeding/solve", json={**req, "owners": others}).json()
+        assert not owned(theirs)

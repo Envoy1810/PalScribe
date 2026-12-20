@@ -21,10 +21,19 @@ export function BreedingPage() {
   const [params, setParams] = useSearchParams();
 
   const host = world.players.find((p) => p.name === world.host_name) ?? world.players[0];
+  // Whose pals to use: one `owner` param per player; "all" (older links) means everyone, "none" no one.
+  const ownerParams = params.getAll("owner");
+  const owners: string[] = ownerParams.includes("all")
+    ? world.players.map((p) => p.uid)
+    : ownerParams.length
+      ? ownerParams.filter((o) => o !== "none")
+      : host
+        ? [host.uid]
+        : [];
+  const everyone = world.players.every((p) => owners.includes(p.uid));
   const form = {
     target: params.get("target") ?? "",
     passives: params.getAll("p"),
-    owner: params.get("owner") === "all" ? "" : (params.get("owner") ?? host?.uid ?? ""),
     base: params.get("base") !== "0",
     wild: params.get("wild") === "1",
     eggs: params.get("eggs") !== "0",
@@ -45,7 +54,7 @@ export function BreedingPage() {
       solveBreeding(world.id, {
         target: form.target,
         passives: form.passives,
-        owner: form.owner || null,
+        owners: everyone ? null : owners,
         include_base: form.base,
         allow_wild: form.wild,
         include_eggs: form.eggs,
@@ -65,10 +74,25 @@ export function BreedingPage() {
   const passiveCounts = useMemo(() => {
     const counts = new Map<string, number>();
     pals
-      ?.filter((p) => !form.owner || p.owner_uid === form.owner || (form.base && p.location.kind === "base"))
+      ?.filter((p) => (p.location.kind === "base" ? form.base : owners.includes(p.owner_uid ?? "")))
       .forEach((p) => p.passives.forEach((x) => counts.set(x.toLowerCase(), (counts.get(x.toLowerCase()) ?? 0) + 1)));
     return counts;
-  }, [pals, form.owner, form.base]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pals, owners.join(","), form.base]);
+
+  const palCount = useMemo(() => {
+    const n = new Map<string, number>();
+    pals?.forEach((p) => p.owner_uid && p.location.kind !== "base" && n.set(p.owner_uid, (n.get(p.owner_uid) ?? 0) + 1));
+    return n;
+  }, [pals]);
+  const setOwners = (next: string[]) =>
+    update({
+      owner: world.players.every((p) => next.includes(p.uid))
+        ? "all"
+        : next.length
+          ? next
+          : "none",
+    });
 
   const speciesOptions = useMemo(
     () => (gd ? [...gd.species].sort((a, b) => a.name.localeCompare(b.name)) : []),
@@ -129,18 +153,34 @@ export function BreedingPage() {
 
         <Card>
           <SectionTitle>Pals to use</SectionTitle>
-          <select
-            value={form.owner}
-            onChange={(e) => update({ owner: e.target.value || "all" })}
-            className="w-full rounded-md border border-ink-700 bg-ink-850 px-2 py-1.5 text-sm"
-          >
+          <div className="space-y-1.5">
             {world.players.map((p) => (
-              <option key={p.uid} value={p.uid}>
-                {p.name}'s pals
-              </option>
+              <label key={p.uid} className="flex cursor-pointer items-center gap-2 text-sm text-ink-300">
+                <input
+                  type="checkbox"
+                  checked={owners.includes(p.uid)}
+                  onChange={(e) => setOwners(e.target.checked ? [...owners, p.uid] : owners.filter((o) => o !== p.uid))}
+                  className="accent-pal-500"
+                />
+                <span className="text-ink-100">{p.name ?? "Unknown player"}</span>
+                {p.uid === host?.uid && <span className="text-[11px] text-ink-600">host</span>}
+                <span className="num ml-auto text-xs text-ink-600">{palCount.get(p.uid) ?? 0} pals</span>
+              </label>
             ))}
-            <option value="">Everyone's pals</option>
-          </select>
+          </div>
+          {world.players.length > 1 && (
+            <div className="mt-1.5 flex gap-3 text-xs">
+              <button onClick={() => setOwners(world.players.map((p) => p.uid))} className="text-ink-400 hover:text-pal-400">
+                Everyone
+              </button>
+              <button onClick={() => setOwners(host ? [host.uid] : [])} className="text-ink-400 hover:text-pal-400">
+                Only {host?.name ?? "host"}
+              </button>
+            </div>
+          )}
+          {owners.some((o) => o !== host?.uid) && (
+            <p className="mt-2 text-xs text-ink-400">Each step shows whose pal it uses, so you know whom to ask.</p>
+          )}
           <Toggle checked={form.base} onChange={(v) => update({ base: v ? null : "0" })}>
             Include base workers
           </Toggle>

@@ -271,10 +271,13 @@ def solve_breeding(world_id: str, req: BreedRequest) -> BreedPlan:
         raise HTTPException(400, f"unknown passives: {', '.join(unknown)}")
     wanted = [gd.find_passive(p).code for p in req.passives]  # type: ignore[union-attr]
 
+    owners = req.owners if req.owners is not None else ([req.owner] if req.owner else None)
+    allowed = None if owners is None else {o.lower() for o in owners}
+
     def usable(p: Pal) -> bool:
         if p.location.kind == "base":
             return req.include_base
-        return req.owner is None or p.owner_uid == req.owner
+        return allowed is None or (p.owner_uid or "").lower() in allowed
 
     world = _world(world_id)
     pals = [p for p in world.pals if usable(p)]

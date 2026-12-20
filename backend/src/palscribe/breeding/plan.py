@@ -15,7 +15,8 @@ from .solver import Node, SolveResult
 class BreedRequest(BaseModel):
     target: str = Field(description="species code or English name")
     passives: list[str] = Field(default_factory=list, max_length=4, description="passive codes")
-    owner: str | None = Field(None, description="only this player's pals (plus base workers); null = all pals")
+    owners: list[str] | None = Field(None, description="use these players' pals (plus base workers); null = everyone's")
+    owner: str | None = Field(None, description="deprecated: one player; used when `owners` is null")
     include_base: bool = True
     allow_wild: bool = False
     include_eggs: bool = Field(True, description="treat unhatched bred eggs (with known passives) as owned pals")
