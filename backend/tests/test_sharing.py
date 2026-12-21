@@ -45,7 +45,7 @@ class FakeRelay:
 
 
 def test_share_code_roundtrip_and_validation():
-    code = ShareCode("https://x.workers.dev", "room_ABC-123", os.urandom(32))
+    code = ShareCode("https://x.workers.dev", "room_ABC-123_abcdef", os.urandom(32))
     assert ShareCode.decode(code.encode()) == code
     assert ShareCode.decode(code.encode()[:30] + "\n" + code.encode()[30:]) == code  # chat line breaks
     with pytest.raises(ShareError):

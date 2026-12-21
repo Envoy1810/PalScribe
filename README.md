@@ -71,6 +71,17 @@ Everything PalScribe saves (history snapshots, active chains, passive sets) stay
   - [docs/BREEDING.md](docs/BREEDING.md): how the solver works.
   - [CLAUDE.md](CLAUDE.md): project conventions.
 
+## Privacy and security
+
+- PalScribe only **reads** your saves; it never writes to them. It works on a copy in a temp folder.
+- Everything stays on your PC, in `%USERPROFILE%\.palscribe`. There's no account, analytics or telemetry. The app goes online only for the Wiki tab (palworld.wiki.gg) and, if you use Play together, your own relay.
+- The app's server listens on 127.0.0.1 only. It refuses requests from other web sites (Origin and Host checks, against CSRF and DNS rebinding), and its pages have a strict Content-Security-Policy, so wiki pages can't run scripts.
+- **Play together:** the save is encrypted on the host's PC with AES-256-GCM before upload. The key exists only in the share code, so the relay (and Cloudflare) store nothing readable. Treat a share code like a password: anyone who has it can read that world, including player names. Stop sharing to make the old code useless; sharing again makes a new one.
+- The Cloudflare API token used by "Set up my relay" is sent only to Cloudflare and never saved. Delete it in the Cloudflare dashboard afterwards.
+- Shared worlds from friends are checked before they are unpacked: only `.sav` files, size limits, no paths outside the shared folder.
+
+Found a security problem? Please open a GitHub issue without details and ask for a private contact, or use GitHub's private vulnerability reporting.
+
 ## Credits
 
 - Game data (species, passives, moves and the breeding table), plus the breeding mechanics research, come from [Pal Calc](https://github.com/tylercamp/palcalc) by Tyler Camp (MIT licence; see `backend/src/palscribe/gamedata/data/PALCALC-LICENSE.txt`).

@@ -17,7 +17,9 @@ import base64
 import io
 import json
 import logging
+import math
 import os
+import re
 import secrets
 import shutil
 import ssl
@@ -41,6 +43,10 @@ log = logging.getLogger(__name__)
 UPLOAD_EVERY = 120.0  # seconds between uploads of one world (relay free tier: 1,000 writes a day)
 POLL_EVERY = 30.0  # seconds between checks for a newer shared save
 CODE_PREFIX = "palscribe-share:"
+ROOM_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+MAX_BLOB = 25 * 1024 * 1024  # the relay stores at most 24 MB
+MAX_FILES = 64  # a world has Level, LevelMeta, LocalData, WorldOption and a few Players/*.sav
+FILE_RE = re.compile(r"^(Players/)?[A-Za-z0-9_]{1,64}\.sav$")
 MAGIC = b"PSR1"
 USER_AGENT = "PalScribe/0.1"
 # Verify TLS with the operating system's certificate store. Python's own copy of
@@ -76,8 +82,9 @@ class ShareCode:
             share = cls(url=normalize_url(d["u"]), room=str(d["r"]), key=_unb64(d["k"]))
         except Exception:  # noqa: BLE001
             raise ShareError("That share code is incomplete. Copy the whole code and try again.") from None
-        if len(share.key) != 32 or not share.room.replace("-", "").replace("_", "").isalnum():
+        if len(share.key) != 32 or not ROOM_RE.match(share.room):
             raise ShareError("That share code is damaged. Ask for it again.")
+        check_relay_url(share.url)
         return share
 
 
@@ -91,9 +98,28 @@ def _unb64(s: str) -> bytes:
 
 def normalize_url(url: str) -> str:
     url = url.strip().rstrip("/")
-    if not url.startswith(("https://", "http://")):
+    if "://" not in url:
         url = "https://" + url
     return url
+
+
+def check_relay_url(url: str) -> None:
+    """Relays must be public HTTPS hosts, so a share code can't point PalScribe at
+    plain HTTP, this PC or devices on the home network."""
+    import ipaddress
+    import urllib.parse
+
+    u = urllib.parse.urlsplit(url)
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or not host or u.username or u.password or u.query or u.fragment:
+        raise ShareError("The relay address must be a plain https:// address")
+    try:
+        ipaddress.ip_address(host)
+        raise ShareError("The relay address must be a host name, not an IP address")
+    except ValueError:
+        pass
+    if host == "localhost" or host.endswith((".localhost", ".local", ".lan", ".home", ".internal")) or "." not in host:
+        raise ShareError("The relay address must be a public host name")
 
 
 # --- packing and encryption ----------------------------------------------------
@@ -135,25 +161,46 @@ def decrypt(blob: bytes, key: bytes, room: str) -> bytes:
 
 
 def unpack(data: bytes, room: str) -> Path:
-    """Unpack a world into shared/<room>/<world id>/, replacing the previous copy."""
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        manifest = json.loads(z.read("manifest.json"))
-        world_id = str(manifest["world_id"])
-        if not world_id.isalnum():
-            raise ShareError("The shared save has an invalid world id")
-        base = shared_root() / room
-        base.mkdir(parents=True, exist_ok=True)
-        tmp = base / f".incoming-{secrets.token_hex(4)}"
-        for name, mtime in manifest["files"].items():
-            target = (tmp / name).resolve()
-            if tmp.resolve() not in target.parents or not name.endswith(".sav"):
-                raise ShareError("The shared save contains an unexpected file")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(z.read(name))
-            os.utime(target, (mtime, mtime))  # keep the host's save times ("saved 2 min ago")
-    if not (tmp / "Level.sav").is_file():
+    """Unpack a world into shared/<room>/<world id>/, replacing the previous copy.
+
+    The zip came from whoever holds the share code, so it is checked strictly:
+    stored (uncompressed) entries only, so it can't expand beyond the blob size,
+    a short list of .sav names, and numeric save times.
+    """
+    if not ROOM_RE.match(room):
+        raise ShareError("Invalid share")
+    base = shared_root() / room
+    tmp = base / f".incoming-{secrets.token_hex(4)}"
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            infos = z.infolist()
+            if len(infos) > MAX_FILES + 1 or any(i.compress_type != zipfile.ZIP_STORED for i in infos):
+                raise ShareError("The shared save isn't in PalScribe's format")
+            if sum(i.file_size for i in infos) > MAX_BLOB:
+                raise ShareError("The shared save is too large")
+            manifest = json.loads(z.read("manifest.json"))
+            world_id = str(manifest.get("world_id", ""))
+            files = manifest.get("files")
+            if not re.fullmatch(r"[A-Za-z0-9]{1,64}", world_id) or not isinstance(files, dict):
+                raise ShareError("The shared save has an invalid manifest")
+            base.mkdir(parents=True, exist_ok=True)
+            for name, mtime in files.items():
+                if not isinstance(name, str) or not FILE_RE.match(name):
+                    raise ShareError("The shared save contains an unexpected file")
+                if not isinstance(mtime, (int, float)) or not math.isfinite(mtime) or not 0 < mtime < 4e9:
+                    raise ShareError("The shared save has invalid save times")
+                target = tmp / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(z.read(name))
+                os.utime(target, (mtime, mtime))  # keep the host's save times ("saved 2 min ago")
+        if not (tmp / "Level.sav").is_file():
+            raise ShareError("The shared save has no Level.sav")
+    except ShareError:
         shutil.rmtree(tmp, ignore_errors=True)
-        raise ShareError("The shared save has no Level.sav")
+        raise
+    except (zipfile.BadZipFile, KeyError, ValueError, OSError) as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise ShareError(f"The shared save is damaged ({type(e).__name__})") from None
     dest = base / world_id
     old = base / f".old-{secrets.token_hex(4)}"
     if dest.exists():
@@ -161,7 +208,7 @@ def unpack(data: bytes, room: str) -> Path:
     os.replace(tmp, dest)
     shutil.rmtree(old, ignore_errors=True)
     for other in base.iterdir():  # a share only ever holds one world
-        if other.is_dir() and other.name != world_id and not other.name.startswith("."):
+        if other.is_dir() and other.name != world_id:
             shutil.rmtree(other, ignore_errors=True)
     return dest
 
@@ -178,9 +225,12 @@ def _request(method: str, url: str, *, data: bytes | None = None, key: str | Non
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=_TLS) as r:
-            return r.status, dict(r.headers), r.read()
+            body = r.read(MAX_BLOB + 1)
+            if len(body) > MAX_BLOB:
+                raise ShareError("The relay sent more data than a save can be")
+            return r.status, dict(r.headers), body
     except urllib.error.HTTPError as e:
-        return e.code, dict(e.headers), e.read()
+        return e.code, dict(e.headers), e.read(64 * 1024)
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         reason = getattr(e, "reason", e)
         raise ShareError(f"Couldn't reach the relay ({reason})") from None
@@ -188,6 +238,7 @@ def _request(method: str, url: str, *, data: bytes | None = None, key: str | Non
 
 def check_relay(url: str, upload_key: str | None = None) -> None:
     """Raise ShareError unless `url` is a PalScribe relay (and accepts `upload_key`)."""
+    check_relay_url(url)
     status, _, body = _request("GET", f"{url}/v1")
     try:
         ok = status == 200 and json.loads(body).get("service") == "palscribe-relay"
@@ -395,11 +446,16 @@ class Sharing:
         return self._subs().get(share.room, {})
 
     def unsubscribe(self, room: str) -> None:
+        if not ROOM_RE.match(room):  # never build a path from anything else (e.g. "..")
+            return
         with self._lock:
             subs = self._subs()
-            subs.pop(room, None)
+            if subs.pop(room, None) is None:
+                return
             self.store.put("subscriptions", subs)
-        shutil.rmtree(shared_root() / room, ignore_errors=True)
+        target = (shared_root() / room).resolve()
+        if target.parent == shared_root().resolve():
+            shutil.rmtree(target, ignore_errors=True)
 
     def sync(self, room: str) -> None:
         """Download the subscription's world if the relay has a newer version."""

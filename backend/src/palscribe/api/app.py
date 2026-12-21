@@ -51,12 +51,88 @@ async def lifespan(_: FastAPI):
     stop.set()
 
 
-app = FastAPI(title="PalScribe", version="0.1.0", lifespan=lifespan)
+import os as _os
+import sys as _sys
+
+# The API docs are handy in development; the packaged exe doesn't serve them.
+_FROZEN = getattr(_sys, "frozen", False)
+app = FastAPI(
+    title="PalScribe",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url=None if _FROZEN else "/docs",
+    redoc_url=None,
+    openapi_url=None if _FROZEN else "/openapi.json",
+)
+
+# --- Local-only security -------------------------------------------------------
+# PalScribe listens on 127.0.0.1 only, but any web page open in the user's browser
+# can still send requests to it. Three layers keep other sites out:
+#   1. Host check: a DNS-rebinding page reaches us under its own host name; refuse it.
+#   2. Origin check: refuse state-changing requests sent by another site (CSRF),
+#      including bodiless POSTs that CORS alone doesn't stop.
+#   3. Headers: a strict Content-Security-Policy (no inline or foreign scripts, so
+#      injected wiki HTML can't run code), no framing, no MIME sniffing.
+DEV_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}  # Vite dev server
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+if _os.environ.get("PALSCRIBE_TESTING") == "1":
+    _LOCAL_HOSTS.add("testserver")  # FastAPI's TestClient
+CSP = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",  # wiki pages and React use style attributes
+        "img-src 'self' data: https://palworld.wiki.gg",
+        "connect-src 'self'",
+        "font-src 'self' data:",
+        "object-src 'none'",
+        "frame-src 'none'",
+        "frame-ancestors 'none'",
+        "base-uri 'none'",
+        "form-action 'none'",
+    ]
+)
+_SECURITY_HEADERS = {
+    "Content-Security-Policy": CSP,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+
+
+def _host_name(host: str) -> str:
+    host = host.strip().lower()
+    if host.startswith("["):
+        return host[: host.find("]") + 1]
+    return host.rsplit(":", 1)[0] if ":" in host else host
+
+
+@app.middleware("http")
+async def local_only(request: Request, call_next):
+    from fastapi.responses import JSONResponse
+
+    host = request.headers.get("host", "")
+    if _host_name(host) not in _LOCAL_HOSTS:
+        return JSONResponse({"detail": "PalScribe only answers on 127.0.0.1"}, status_code=403)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        site = request.headers.get("sec-fetch-site")
+        same = origin is None or origin == f"http://{host}" or origin in DEV_ORIGINS
+        if not same or site in ("cross-site", "same-site"):
+            return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
+    response = await call_next(request)
+    for k, v in _SECURITY_HEADERS.items():
+        response.headers.setdefault(k, v)
+    return response
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=sorted(DEV_ORIGINS),
     allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type"],
 )
 
 _cache = WorldCache()
@@ -409,8 +485,19 @@ def _clean_wiki_html(html: str) -> str:
 
     html = re.sub(r"(?is)<(script|style|iframe|object|embed|form)\b.*?</\1\s*>", "", html)
     html = re.sub(r"(?is)<(script|iframe|object|embed|link|meta|base)\b[^>]*/?>", "", html)
-    html = re.sub(r"(?i)\s+on[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", "", html)
-    html = re.sub(r"(?i)(href|src)\s*=\s*([\"'])\s*javascript:[^\"']*\2", r'\1="#"', html)
+    # Event handlers, however they're separated from the tag name (space, slash, newline).
+    html = re.sub(r"(?i)[\s/]on[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", " ", html)
+
+    def _safe_url(m: re.Match) -> str:
+        import html as htmllib
+
+        value = htmllib.unescape(m.group(3))
+        plain = re.sub(r"[\x00-\x20]", "", value).lower()
+        if ":" in plain.split("/", 1)[0] and not plain.startswith(("http:", "https:", "mailto:")):
+            return f'{m.group(1)}="#"'  # javascript:, data:, vbscript:, entity-encoded variants...
+        return m.group(0)
+
+    html = re.sub(r"(?i)\b(href|src|xlink:href|action|formaction)\s*=\s*([\"'])(.*?)\2", _safe_url, html)
     html = re.sub(r'(?i)(src|srcset)="/', f'\\1="{WIKI}/', html)
     html = re.sub(r'(?i),\s*/images/', f", {WIKI}/images/", html)  # extra srcset entries
     return html

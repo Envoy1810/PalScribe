@@ -16,11 +16,18 @@ class SaveFormatError(ValueError):
     pass
 
 
+MAX_UNCOMPRESSED = 1024 * 1024 * 1024  # 1 GiB
+
+
 def decompress_sav(data: bytes) -> bytes:
     """Return the uncompressed GVAS payload of a .sav file."""
     if len(data) < 12:
         raise SaveFormatError("file too short")
     uncompressed_len, compressed_len = struct.unpack_from("<II", data, 0)
+    # The decoder allocates the size the header claims. Real saves are tens of MB;
+    # a crafted header (e.g. in a world shared by a stranger) could ask for 4 GB.
+    if uncompressed_len > MAX_UNCOMPRESSED:
+        raise SaveFormatError(f"save claims {uncompressed_len} bytes uncompressed, more than PalScribe accepts")
     magic = data[8:11]
     save_type = data[11]
     body = data[12:]
