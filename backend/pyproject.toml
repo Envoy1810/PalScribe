@@ -1,7 +1,8 @@
 [project]
+license = "GPL-3.0-or-later"
 name = "palscribe"
 version = "0.1.0"
-description = "Add your description here"
+description = "Read-only Palworld save viewer and breeding planner"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

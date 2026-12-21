@@ -1,0 +1,16 @@
+name: Feature request
+description: An idea for something new or better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: What should the app do, and what would it help you with?
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Examples, screenshots, or how other tools do it.

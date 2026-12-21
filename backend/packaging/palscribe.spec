@@ -13,6 +13,8 @@ datas = [
     (str(BACKEND / "src" / "palscribe" / "gamedata" / "data"), "palscribe/gamedata/data"),
     (str(BACKEND / "src" / "palscribe" / "relay"), "palscribe/relay"),  # Worker code for one-click relay setup
     (str(UI), "ui"),
+    (str(BACKEND.parent / "LICENSE"), "."),  # GPL-3.0, plus the licences of everything bundled
+    (str(BACKEND.parent / "THIRD-PARTY-NOTICES.txt"), "."),
 ]
 datas += collect_data_files("palworld_save_tools")
 

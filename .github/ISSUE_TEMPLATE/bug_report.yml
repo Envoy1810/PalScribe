@@ -1,0 +1,52 @@
+name: Bug report
+description: Something doesn't work or looks wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Don't attach `.sav` files, decoded saves or share codes**: they contain player names and IDs.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? Screenshots help.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PalScribe version
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where in the app?
+      options:
+        - Loading or choosing a world
+        - Pals / Players / Overview
+        - Breeding planner or chains
+        - Eggs / Paldeck / History
+        - Wiki tab
+        - Play together (sharing, relay)
+        - Starting the app
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Single player or multiplayer?
+      options:
+        - Single player
+        - Co-op (I'm the host)
+        - Co-op (a friend's shared world)
+        - Dedicated server
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Paste the end of `%USERPROFILE%\.palscribe\palscribe.log` if there's an error. It's overwritten each time the app starts, so copy it right after the problem.
+      render: text

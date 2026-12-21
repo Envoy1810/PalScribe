@@ -80,7 +80,7 @@ Everything PalScribe saves (history snapshots, active chains, passive sets) stay
 - The Cloudflare API token used by "Set up my relay" is sent only to Cloudflare and never saved. Delete it in the Cloudflare dashboard afterwards.
 - Shared worlds from friends are checked before they are unpacked: only `.sav` files, size limits, no paths outside the shared folder.
 
-Found a security problem? Please open a GitHub issue without details and ask for a private contact, or use GitHub's private vulnerability reporting.
+Found a security problem? Please report it privately; see [SECURITY.md](SECURITY.md).
 
 ## Credits
 
@@ -89,3 +89,10 @@ Found a security problem? Please open a GitHub issue without details and ask for
 - Save parsing uses [palworld-save-tools](https://github.com/cheahjs/palworld-save-tools) and [pyooz](https://pypi.org/project/pyooz/).
 
 PalScribe is a fan project. It isn't affiliated with Pocketpair.
+
+## Licence
+
+PalScribe is free software under the [GNU General Public License v3.0](LICENSE): you may use, study, share and change it, and anything you distribute that is based on it must stay under the GPL with its source available. The exe also contains other open-source software, listed with their licences in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Data from Pal Calc (MIT) and the Palworld Wiki (CC BY-SA 4.0) keeps its own licence, as noted under Credits.
+
+Palworld is a trademark of Pocketpair, Inc. PalScribe is a fan-made tool, not affiliated with or endorsed by Pocketpair.
+
