@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import count
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -70,7 +71,10 @@ def to_plan(result: SolveResult, target: str, wanted: list[str], gd: GameData) -
     if not result.tree:
         return plan
 
-    ids: dict[int, PlanPal] = {}
+    # Keyed by (solver node, gender it must have): a bred pal reused with the other gender
+    # is a separate pal, so it gets its own entry and id.
+    ids: dict[tuple[int, str | None], PlanPal] = {}
+    next_id = count(1)  # not len(ids), which repeats ids once an entry is replaced
     steps: list[PlanStep] = []
 
     def names(mask: int) -> list[str]:
@@ -78,8 +82,8 @@ def to_plan(result: SolveResult, target: str, wanted: list[str], gd: GameData) -
 
     def walk(n: Node, need_gender: str | None) -> PlanPal:
         # A bred pal reused in two branches is shown (and counted) in both.
-        if n.kind == "bred" and id(n) in ids and ids[id(n)].gender == need_gender:
-            return ids[id(n)]
+        if n.kind == "bred" and (id(n), need_gender) in ids:
+            return ids[(id(n), need_gender)]
         parents = []
         if n.parents:
             a, b = n.parents
@@ -95,7 +99,7 @@ def to_plan(result: SolveResult, target: str, wanted: list[str], gd: GameData) -
                 parents[0] = parents[0].model_copy(update={"gender_flexible": True, "gender_partner": gd.species[b.species].code})
                 parents[1] = parents[1].model_copy(update={"gender_flexible": True, "gender_partner": gd.species[a.species].code})
         node = PlanPal(
-            id=len(ids) + 1,
+            id=next(next_id),
             kind=n.kind,  # type: ignore[arg-type]
             species=gd.species[n.species].code,
             gender=n.gender if n.kind == "owned" else need_gender,
@@ -107,7 +111,7 @@ def to_plan(result: SolveResult, target: str, wanted: list[str], gd: GameData) -
             total_eggs=n.cost,
             parents=parents,
         )
-        ids[id(n)] = node
+        ids[(id(n), need_gender)] = node
         if n.kind == "bred":
             steps.append(
                 PlanStep(

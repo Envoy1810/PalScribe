@@ -71,7 +71,11 @@ class GameData:
             for i, p in enumerate(raw_pals)
         ]
         self._species_by_code = {s.code.lower(): s for s in self.species}
-        self._species_by_name = {s.name.lower(): s for s in self.species}
+        # Some variants share their base pal's name (ChickenPal_Gold is also "Chikipi"):
+        # a name means the base pal.
+        self._species_by_name: dict[str, Species] = {}
+        for s in sorted(self.species, key=lambda s: s.variant):
+            self._species_by_name.setdefault(s.name.lower(), s)
         self.passives: dict[str, Passive] = {}
         for p in load("passives.json"):
             self.passives.setdefault(p["code"].lower(), Passive(**p))

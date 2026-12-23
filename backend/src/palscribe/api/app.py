@@ -58,7 +58,7 @@ import sys as _sys
 _FROZEN = getattr(_sys, "frozen", False)
 app = FastAPI(
     title="PalScribe",
-    version="0.1.0",
+    version="0.1.1",
     lifespan=lifespan,
     docs_url=None if _FROZEN else "/docs",
     redoc_url=None,

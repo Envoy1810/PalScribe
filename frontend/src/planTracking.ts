@@ -1,7 +1,7 @@
 // Breeding chains saved per world (on this computer, via the backend), and checking their steps
 // against the live save: a step is done once a pal (or bred egg) matching its
 // child shows up that wasn't there when the plan was made.
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useStoredDoc, type BreedPlan, type Egg, type Pal, type PlanPal } from "./api";
 
 export interface StoredPlan {
@@ -26,7 +26,11 @@ const empty: WorldChains = { chains: [], current: null };
 /** Breeding chains for one world, saved on this computer by the backend. */
 export function useChains(worldId: string) {
   const doc = useStoredDoc<ChainsDoc>("chains", {});
-  const mine = doc.data[worldId] ?? empty;
+  const raw = doc.data[worldId] ?? empty;
+  const mine = useMemo(
+    () => ({ ...raw, chains: raw.chains.map((c) => ({ ...c, plan: repairPlan(c.plan) })) }),
+    [raw],
+  );
 
   // One-time move of a plan saved by older versions in the browser's localStorage.
   useEffect(() => {
@@ -88,6 +92,59 @@ export function matchesNode(pal: Pal, node: PlanPal, wanted: string[]): boolean 
   const extra = pal.passives.filter((p) => !wantedSet.has(p.toLowerCase())).length;
   // Holding extra wanted passives is fine; unwanted ones count against the node's junk allowance.
   return extra <= node.junk;
+}
+
+/**
+ * Plans saved before v0.1.1 could reuse an id for two different pals (any pal used in two
+ * steps), so cards showed the wrong pal. The tree itself was right: renumber it and rebuild
+ * the steps in the same order the backend makes them, so step numbers (and ticks) still match.
+ */
+export function repairPlan(plan: BreedPlan): BreedPlan {
+  if (!plan.tree) return plan;
+  // A repeated id is fine only when it is the same bred pal reused (same subtree).
+  const byId = new Map<number, string>();
+  let clash = false;
+  const check = (n: PlanPal) => {
+    const key = subtreeKey(n);
+    const o = byId.get(n.id);
+    if (o !== undefined && (o !== key || n.kind !== "bred")) clash = true;
+    byId.set(n.id, key);
+    n.parents.forEach(check);
+  };
+  check(plan.tree);
+  if (!clash) return plan;
+
+  let next = 1;
+  const steps: BreedPlan["steps"] = [];
+  const bred = new Map<string, PlanPal>(); // the same bred pal reused -> one node, one step
+  const renumber = (n: PlanPal): PlanPal => {
+    const key = n.kind === "bred" ? subtreeKey(n) : null;
+    const reused = key !== null ? bred.get(key) : undefined;
+    if (reused) return reused;
+    const parents = n.parents.map(renumber);
+    const node: PlanPal = { ...n, parents, id: next++ };
+    if (key !== null) {
+      bred.set(key, node);
+      steps.push({
+        number: steps.length + 1,
+        child_id: node.id,
+        child_species: node.species,
+        child_passives: node.passives,
+        child_junk: node.junk,
+        parent_ids: [parents[0].id, parents[1].id],
+        probability: node.probability ?? 0,
+        expected_eggs: node.expected_eggs ?? 0,
+      });
+    }
+    return node;
+  };
+  const tree = renumber(plan.tree);
+  return { ...plan, tree, steps };
+}
+
+/** A pal's identity in a plan, ignoring ids and display-only gender hints. */
+function subtreeKey(n: PlanPal): string {
+  return JSON.stringify(n, (k, v) => (k === "id" || k === "gender_flexible" || k === "gender_partner" ? undefined : v));
 }
 
 export function planNodes(plan: BreedPlan): Map<number, PlanPal> {

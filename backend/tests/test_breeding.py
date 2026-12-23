@@ -45,6 +45,7 @@ def test_gamedata_lookup(gd):
     assert gd.lookup_species("solenne").code == "MonochromeQueen"
     assert gd.find_species("Sheepball").code == "SheepBall"
     assert gd.passive_name("CraftSpeed_up2") == "Artisan"
+    assert gd.lookup_species("Chikipi").code == "ChickenPal"  # not the ChickenPal_Gold variant
     t = gd.find_species("MonochromeQueen").index
     assert gd.child[t][t] == t
     assert max(gd.steps_to(t)) < 10
@@ -63,6 +64,35 @@ def test_solve_combines_two_parents(gd):
     assert len(plan.steps) == 1
     assert sorted(plan.tree.passives) == sorted(wanted)
     assert {p.pal.instance_id for p in plan.tree.parents} == {pals[0].instance_id, pals[1].instance_id}
+
+
+def test_plan_ids_unique_when_bred_pal_reused_with_other_gender(gd):
+    from palscribe.breeding.solver import Node, SolveResult
+
+    def owned(code, gender):
+        return Node(kind="owned", species=gd.find_species(code).index, gender=gender, mask=0, junk=0,
+                    cost=0, pal=pal(code, gender, []))
+
+    def bred(code, a, b, genders):
+        return Node(kind="bred", species=gd.find_species(code).index, gender=None, mask=0, junk=0,
+                    cost=1, eggs=1, parents=(a, b), parent_genders=genders)
+
+    # `reused` is needed male in one branch and female in the other: two different pals.
+    # An owned pal used in several steps (like a Mau Lv 7 in four of them) also broke the ids.
+    mau = owned("SheepBall", "female")
+    reused = bred("SheepBall", owned("SheepBall", "male"), mau, ("male", "female"))
+    left = bred("SheepBall", reused, mau, ("male", "female"))
+    root = bred("SheepBall", left, reused, ("male", "female"))
+    plan = to_plan(SolveResult(True, root), "SheepBall", [], gd)
+
+    seen: list[int] = []
+    def walk(n):
+        seen.append(n.id)
+        for p in n.parents:
+            walk(p)
+    walk(plan.tree)
+    assert len(seen) == len(set(seen))  # each card is its own pal
+    assert len(plan.steps) == 4 and plan.steps[-1].child_id == plan.tree.id
 
 
 def test_solve_already_owned(gd):

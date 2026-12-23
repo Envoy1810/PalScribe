@@ -390,7 +390,12 @@ export function PlanView({
     );
   }
 
-  const starters = [...byId.values()].filter((n) => n.kind !== "bred");
+  // An owned pal used in several steps is gathered once.
+  const starters = [
+    ...new Map(
+      [...byId.values()].filter((n) => n.kind !== "bred").map((n) => [n.pal?.instance_id ?? `id:${n.id}`, n]),
+    ).values(),
+  ];
   const stepOf = new Map(plan.steps.map((s) => [s.child_id, s.number]));
 
   return (
