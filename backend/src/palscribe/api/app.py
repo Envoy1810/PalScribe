@@ -20,8 +20,9 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from palscribe import chain_io
 from palscribe.breeding.plan import BreedPlan, BreedRequest, to_plan
 from palscribe.breeding.solver import SolveOptions, solve
 from palscribe.gamedata import gamedata
@@ -33,9 +34,10 @@ from palscribe.model.models import Egg, Pal, Player, World, WorldSummary
 from palscribe.save.gvas import parse_gvas
 from palscribe.save.loader import WorldCache
 from palscribe.save.locate import WorldPath, all_worlds, default_save_root, find_worlds, standard_save_root
-from palscribe.save.pick import pick_folder
+from palscribe.save.pick import pick_folder, pick_save_file
 from palscribe.save.sav import read_sav
 from palscribe.sharing import ShareError, Sharing
+from palscribe.team import Team, TeamChain, TeamError
 
 log = logging.getLogger(__name__)
 WATCH_INTERVAL = 3.0  # seconds between save-folder checks
@@ -47,6 +49,7 @@ async def lifespan(_: FastAPI):
     thread = threading.Thread(target=_watch, args=(stop,), name="palscribe-watch", daemon=True)
     thread.start()
     threading.Thread(target=_sharing.run, args=(stop,), name="palscribe-share", daemon=True).start()
+    threading.Thread(target=_team.run, args=(stop,), name="palscribe-team", daemon=True).start()
     yield
     stop.set()
 
@@ -58,7 +61,7 @@ import sys as _sys
 _FROZEN = getattr(_sys, "frozen", False)
 app = FastAPI(
     title="PalScribe",
-    version="0.1.1",
+    version="0.1.2",
     lifespan=lifespan,
     docs_url=None if _FROZEN else "/docs",
     redoc_url=None,
@@ -139,6 +142,7 @@ _cache = WorldCache()
 _history = History()
 _store = Store()
 _sharing = Sharing(_store)
+_team = Team(_sharing, _store)
 
 # Live reload: the watcher thread appends (seq, event) here; /api/events streams them.
 _events: list[tuple[int, dict]] = []
@@ -580,6 +584,111 @@ def set_save_folder(choice: SaveFolderChoice) -> SaveFolder:
 def pick_save_folder() -> dict:
     """Open a folder dialog on this PC and return the chosen path (not saved yet)."""
     return {"path": pick_folder(str(default_save_root()))}
+
+
+# --- Exporting and importing breeding chains (see palscribe.chain_io) -------------
+
+
+class ChainExportIn(BaseModel):
+    world: chain_io.ChainWorld
+    chains: list[chain_io.ExportChain]
+    to_file: bool = False  # also ask where to save a .json file
+
+
+class ChainExportOut(BaseModel):
+    code: str
+    json_text: str
+    file: str | None = None  # where the file went
+    cancelled: bool = False  # the save dialog was closed
+
+
+class ChainImportIn(BaseModel):
+    text: str = Field(max_length=chain_io.MAX_TEXT + 1024)
+
+
+@app.post("/api/chains/export", response_model=ChainExportOut)
+def export_chains(req: ChainExportIn) -> ChainExportOut:
+    try:
+        f = chain_io.build_file(req.world, req.chains, app.version)
+    except chain_io.ChainIOError as e:
+        raise HTTPException(400, str(e)) from None
+    out = ChainExportOut(code=chain_io.to_code(f), json_text=chain_io.to_json(f))
+    if req.to_file:
+        path = pick_save_file(chain_io.file_name(req.world.name))
+        if not path:
+            out.cancelled = True
+            return out
+        target = Path(path)
+        if target.suffix.lower() != ".json":
+            target = target.with_name(target.name + ".json")
+        try:
+            target.write_text(out.json_text, encoding="utf-8")
+        except OSError as e:
+            raise HTTPException(400, f"Couldn't save the file: {e.strerror or e}") from None
+        out.file = str(target)
+    return out
+
+
+@app.post("/api/chains/import", response_model=chain_io.ChainFile)
+def import_chains(req: ChainImportIn) -> chain_io.ChainFile:
+    """Check a pasted code or a file's text; returns the chains to add (nothing is saved here)."""
+    try:
+        return chain_io.parse(req.text, gamedata())
+    except chain_io.ChainIOError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+# --- Team chains: chains shared by everyone in a shared world (see palscribe.team) --
+
+
+class TeamPlayerIn(BaseModel):
+    uid: str = Field(max_length=64)
+    name: str = Field(max_length=64)
+
+
+class TeamChainIn(TeamChain):
+    id: str = Field(max_length=40)
+
+
+class TeamTickIn(BaseModel):
+    step: int
+    done: bool
+
+
+def _team_call(fn, *args):
+    try:
+        fn(*args)
+    except TeamError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.get("/api/worlds/{world_id}/team")
+def team_state(world_id: str) -> dict:
+    return _team.state(world_id)
+
+
+@app.put("/api/worlds/{world_id}/team/me")
+def team_set_player(world_id: str, p: TeamPlayerIn) -> dict:
+    _team_call(_team.set_player, world_id, p.uid, p.name)
+    return _team.state(world_id)
+
+
+@app.post("/api/worlds/{world_id}/team/chains")
+def team_share_chain(world_id: str, c: TeamChainIn) -> dict:
+    _team_call(_team.share_chain, world_id, c.id, TeamChain.model_validate(c.model_dump(exclude={"id"})))
+    return _team.state(world_id)
+
+
+@app.delete("/api/worlds/{world_id}/team/chains/{chain_id}")
+def team_unshare_chain(world_id: str, chain_id: str) -> dict:
+    _team_call(_team.unshare_chain, world_id, chain_id)
+    return _team.state(world_id)
+
+
+@app.put("/api/worlds/{world_id}/team/chains/{chain_id}/ticks")
+def team_tick(world_id: str, chain_id: str, t: TeamTickIn) -> dict:
+    _team_call(_team.set_tick, world_id, chain_id, t.step, t.done)
+    return _team.state(world_id)
 
 
 # --- Sharing worlds with friends (see palscribe.sharing and relay/) ---------------

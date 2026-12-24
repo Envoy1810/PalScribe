@@ -19,7 +19,7 @@ from palscribe.history import data_dir
 DOCUMENTS = {"chains", "passive_sets", "settings"}
 # Documents only the backend uses. They hold secrets (relay upload key, share keys),
 # so they are never served through /api/store.
-INTERNAL = {"sharing", "subscriptions"}
+INTERNAL = {"sharing", "subscriptions", "team"}
 
 
 class Store:

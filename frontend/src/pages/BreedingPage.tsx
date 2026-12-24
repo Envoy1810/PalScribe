@@ -456,6 +456,7 @@ export function PlanView({
                       </Link>
                     )}
                     {st?.how === "later" && <span className="text-[11px] text-ink-400">covered by a later step</span>}
+                    {st?.how === "manual" && st.by && <span className="text-[11px] text-ink-400">ticked by {st.by}</span>}
                     <span className="ml-auto text-xs text-ink-400">
                       {fmtPct(s.probability)} per egg · ~{fmtEggs(s.expected_eggs)} eggs
                     </span>

@@ -501,7 +501,7 @@ class Sharing:
         for w in find_worlds(shared_root()):
             shared_world_names[w.steam_id] = w.world_id
         return {
-            "relay": {"url": relay["url"], "ready": relay.get("ready", True)} if relay else None,
+            "relay": {"url": relay["url"], "ready": relay.get("ready", True), "version": relay.get("version")} if relay else None,
             "worlds": {
                 wid: {
                     "code": self.code_for(e),
@@ -534,7 +534,26 @@ class Sharing:
             self._wake.wait(5.0)
             self._wake.clear()
 
+    def _check_relay_version(self) -> None:
+        """Note the relay's version (hourly), so the UI can say when it needs an update."""
+        relay = self._sharing()["relay"]
+        if not relay or not relay.get("ready", True) or _now() - relay.get("version_checked", 0) < 3600:
+            return
+        try:
+            status, _, body = _request("GET", f"{relay['url']}/v1", timeout=20)
+            version = int(json.loads(body).get("version", 1)) if status == 200 else None
+        except (ShareError, ValueError, AttributeError):
+            version = None
+        with self._lock:
+            d = self._sharing()
+            if d["relay"] and d["relay"]["url"] == relay["url"]:
+                d["relay"]["version_checked"] = _now()
+                if version is not None:
+                    d["relay"]["version"] = version
+                self.store.put("sharing", d)
+
     def tick(self) -> None:
+        self._check_relay_version()
         if self._sharing()["worlds"] and self._check_pending_relay():
             self._upload_due({w.world_id: w for w in find_worlds()})
         for room in list(self._subs()):

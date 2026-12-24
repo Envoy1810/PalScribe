@@ -12,6 +12,8 @@ PalScribe only **reads** saves. It works on a copy of the files and never writes
   - Uses your pals, base workers, unhatched bred eggs and, optionally, wild catches.
   - Quick passive sets for common builds (worker, attacker, mount…), plus your own saved sets.
   - Keep several chains active at once. The Chains tab shows each one's progress, and steps tick off by themselves when the result shows up in your save.
+  - **Export and import** chains as a short code you can paste in chat, or as a `.json` file.
+  - **Team chains:** in a shared world, tick **Share with team** on a chain and everyone with the world's share code sees it and can tick its steps. Each step shows who ticked it.
 - **Eggs:** eggs from the breeding farm already know their hatchling's passives, IVs and moves, so PalScribe shows them before you hatch.
 - **Paldeck:** capture counts for every species up to 10, with the capture bonus marked at 5.
 - **Pal encyclopedia:** every pal, caught or not, on one page each: elements, partner skill with its values at each level (e.g. 30% / 40% / 50% / 60% / 80%), work suitability, active skills, stats with alpha values, and which parent pairs breed it. A **Breed this pal** button opens the planner.

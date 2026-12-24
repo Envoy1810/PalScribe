@@ -25,6 +25,47 @@ if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Consol
 """
 
 
+_PS_SAVE = r"""
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$d = New-Object System.Windows.Forms.SaveFileDialog
+$d.Title = "Save breeding chains"
+$d.Filter = "JSON files (*.json)|*.json"
+$d.FileName = $env:PALSCRIBE_SAVE_NAME
+$d.InitialDirectory = [Environment]::GetFolderPath("MyDocuments")
+$d.OverwritePrompt = $true
+$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }
+if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.FileName) }
+"""
+
+
+def pick_save_file(name: str) -> str | None:
+    """Ask where to save a .json file. None if they cancel or no dialog is available."""
+    try:
+        import webview
+
+        if webview.windows:
+            result = webview.windows[0].create_file_dialog(
+                webview.FileDialog.SAVE, save_filename=name, file_types=("JSON files (*.json)",)
+            )
+            if isinstance(result, (list, tuple)):
+                result = result[0] if result else None
+            return result or None
+    except ImportError:
+        pass
+    if sys.platform != "win32":
+        return None
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-STA", "-Command", _PS_SAVE],
+        capture_output=True,
+        env={**os.environ, "PALSCRIBE_SAVE_NAME": name},
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        timeout=600,
+    )
+    path = out.stdout.decode("utf-8", "replace").strip()
+    return path or None
+
+
 def pick_folder(start: str | None = None) -> str | None:
     """Ask the user for a folder. None if they cancel or no dialog is available."""
     try:

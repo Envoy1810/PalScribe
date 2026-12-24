@@ -2,7 +2,7 @@
 // against the live save: a step is done once a pal (or bred egg) matching its
 // child shows up that wasn't there when the plan was made.
 import { useEffect, useMemo } from "react";
-import { useStoredDoc, type BreedPlan, type Egg, type Pal, type PlanPal } from "./api";
+import { useStoredDoc, type BreedPlan, type Egg, type Pal, type PlanPal, type TeamChain } from "./api";
 
 export interface StoredPlan {
   id: string;
@@ -12,12 +12,16 @@ export interface StoredPlan {
   savedAt: string;
   baseline: Record<number, string[]>; // step -> instance ids that already matched
   manual: number[]; // steps ticked by hand
+  imported?: { world: string; sameWorld: boolean; at: string }; // came from a chains file or code
+  team?: { owner: string; mine: boolean }; // a team chain (shown from the team's data, not stored here)
+  tickedBy?: Record<number, string>; // team chains: who ticked each step by hand
 }
 
 /** Per world: every kept chain, plus at most one unkept latest result. */
 export interface WorldChains {
   chains: StoredPlan[];
   current: string | null; // the chain shown on the Breeding page
+  hiddenTeam?: string[]; // team chains this player hid
 }
 type ChainsDoc = Record<string, WorldChains>;
 
@@ -64,12 +68,18 @@ export function useChains(worldId: string) {
       write({ chains: [...mine.chains.filter((x) => x.active), { ...c, id, active: false }], current: id });
     },
     keep: (id: string) => patch(id, { active: true }),
+    /** Adds imported chains as active ones (ids are given here). */
+    addImported: (items: Omit<StoredPlan, "id" | "active">[]) =>
+      write({ ...mine, chains: [...mine.chains, ...items.map((c) => ({ ...c, id: newId(), active: true }))] }),
     toggleStep: (id: string, step: number) => {
       const c = mine.chains.find((x) => x.id === id);
       if (!c) return;
       patch(id, { manual: c.manual.includes(step) ? c.manual.filter((n) => n !== step) : [...c.manual, step] });
     },
     show: (id: string | null) => write({ ...mine, current: id }),
+    hiddenTeam: mine.hiddenTeam ?? [],
+    hideTeam: (id: string) => write({ ...mine, hiddenTeam: [...(mine.hiddenTeam ?? []), id] }),
+    unhideTeam: () => write({ ...mine, hiddenTeam: [] }),
     remove: (id: string) =>
       write({ chains: mine.chains.filter((c) => c.id !== id), current: mine.current === id ? null : mine.current }),
   };
@@ -174,6 +184,7 @@ export function stepMatches(plan: BreedPlan, pals: Pal[]): Map<number, Pal[]> {
 export interface StepStatus {
   done: boolean;
   how: "save" | "manual" | "later" | null; // found in save, ticked, or a later step already done
+  by?: string; // team chains: who ticked it
   found: Pal | null;
 }
 
@@ -188,7 +199,8 @@ export function stepStatus(stored: StoredPlan, pals: Pal[]): Map<number, StepSta
     const before = new Set(stored.baseline[s.number] ?? []);
     const fresh = (matches.get(s.number) ?? []).find((p) => !before.has(p.instance_id)) ?? null;
     if (fresh) status.set(s.number, { done: true, how: "save", found: fresh });
-    else if (stored.manual.includes(s.number)) status.set(s.number, { done: true, how: "manual", found: null });
+    else if (stored.manual.includes(s.number))
+      status.set(s.number, { done: true, how: "manual", found: null, by: stored.tickedBy?.[s.number] });
     else status.set(s.number, { done: false, how: null, found: null });
   }
   const markFeeders = (node: PlanPal) => {
@@ -200,6 +212,42 @@ export function stepStatus(stored: StoredPlan, pals: Pal[]): Map<number, StepSta
   };
   for (const s of plan.steps) if (status.get(s.number)!.done) markFeeders(nodes.get(s.child_id)!);
   return status;
+}
+
+/** A team chain as a chain this page can show and track. */
+export function fromTeam(c: TeamChain): StoredPlan {
+  const manual: number[] = [];
+  const tickedBy: Record<number, string> = {};
+  for (const [step, t] of Object.entries(c.ticks)) {
+    if (t.done) {
+      manual.push(Number(step));
+      tickedBy[Number(step)] = t.mine ? "you" : t.by;
+    }
+  }
+  const baseline: Record<number, string[]> = {};
+  for (const [k, v] of Object.entries(c.baseline)) baseline[Number(k)] = v;
+  return {
+    id: c.id,
+    active: true,
+    plan: repairPlan(c.plan),
+    query: c.query,
+    savedAt: c.saved_at,
+    baseline,
+    manual,
+    tickedBy,
+    team: { owner: c.owner, mine: c.mine },
+  };
+}
+
+/** Steps done right now: what an export carries over as ticks. */
+export function doneSteps(stored: StoredPlan, pals: Pal[]): number[] {
+  return [...stepStatus(stored, pals)].filter(([, s]) => s.done).map(([n]) => n);
+}
+
+/** Same target, passives and tree: the chain is already in the list. */
+export function samePlan(a: BreedPlan, b: BreedPlan): boolean {
+  const key = (p: BreedPlan) => JSON.stringify([p.target, p.passives, p.steps.map((s) => [s.child_species, s.child_passives, s.probability])]);
+  return key(a) === key(b);
 }
 
 export function baselineFor(plan: BreedPlan, pals: Pal[]): Record<number, string[]> {

@@ -53,6 +53,14 @@ In PalScribe, open the world list. Under **Play together → Share your worlds**
 | `PUT /v1/rooms/<room>` | upload key | store an encrypted world (max 24 MB) |
 | `GET /v1/rooms/<room>/meta` | none | `{"version","size"}` of the latest upload |
 | `GET /v1/rooms/<room>` | none | the encrypted world; header `x-version` |
-| `DELETE /v1/rooms/<room>` | upload key | stop sharing |
+| `DELETE /v1/rooms/<room>` | upload key | stop sharing (also removes the team) |
+| `PUT /v1/rooms/<room>/team/lock` | upload key | `{"hash"}`: SHA-256 of the room's team key |
+| `GET /v1/rooms/<room>/team/meta` | none | `{"version"}`: changes whenever a team record does |
+| `GET /v1/rooms/<room>/team` | none | every player's encrypted team record |
+| `PUT /v1/rooms/<room>/team/<member>` | team key | replace one player's encrypted record (max 256 KB, 16 players) |
 
 Room ids are random (18 bytes), and the content is unreadable without the key in the share code.
+
+**Team chains** (relay version 2): every player's PalScribe derives a team key from the share code's key with HKDF. The host registers only its SHA-256 hash, so the relay can check writes but can't read or forge them. Anyone with the share code can share and tick chains; only the host can upload the save. Relays set up before version 2 need **Set up my relay** run once more (same address, same share codes).
+
+Tests for the Worker: `node --test relay/test/worker.test.mjs`.

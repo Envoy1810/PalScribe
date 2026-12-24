@@ -187,6 +187,17 @@ function Shares({ status, local, busy, run }: { status: SharingStatus; local: Wo
           </button>
         </div>
       </div>
+      {status.relay.ready && (status.relay.version ?? 2) < 2 && (
+        <div className="mb-2 flex items-center gap-3 rounded-md border border-gold-400/30 bg-gold-400/5 px-3 py-2 text-xs text-gold-400">
+          <span className="flex-1">
+            Your relay is out of date. Update it to share breeding chains with your team: it takes a new Cloudflare token, and
+            the address and share codes stay the same.
+          </span>
+          <button onClick={() => setEditing(true)} className={cx(btn, "border border-gold-400/50 text-gold-400 hover:bg-gold-400/10")}>
+            Update relay
+          </button>
+        </div>
+      )}
       {!status.relay.ready && (
         <div className="mb-2 rounded-md border border-gold-400/30 bg-gold-400/5 px-3 py-2 text-xs text-gold-400">
           Your relay is set up. Cloudflare is still preparing its address, which can take a few minutes for a new account.

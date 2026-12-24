@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { passiveInfo, passiveLabel, passiveMatches, passiveTone, type PassiveTone } from "./display";
 
 export function cx(...parts: (string | false | null | undefined)[]) {
@@ -7,6 +7,29 @@ export function cx(...parts: (string | false | null | undefined)[]) {
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cx("rounded-xl border border-ink-700 bg-ink-900 p-4", className)}>{children}</div>;
+}
+
+/** A centred dialog over a dimmed page. Esc or a click outside closes it. */
+export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="flex max-h-[85vh] w-full max-w-xl flex-col rounded-xl border border-ink-700 bg-ink-900 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-ink-800 px-4 py-3">
+          <h2 className="font-semibold">{title}</h2>
+          <button onClick={onClose} className="rounded px-2 text-ink-400 hover:bg-ink-800 hover:text-ink-100" aria-label="Close">
+            ✕
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">{children}</div>
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-ink-800 px-4 py-3">{footer}</div>}
+      </div>
+    </div>
+  );
 }
 
 export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {

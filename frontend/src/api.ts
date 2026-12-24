@@ -406,7 +406,7 @@ export const useWikiPage = (title: string) =>
 // --- Sharing worlds with friends through a relay ---------------------------------
 
 export interface SharingStatus {
-  relay: { url: string; ready: boolean } | null;
+  relay: { url: string; ready: boolean; version?: number | null } | null;
   token_url: string; // Cloudflare "Create API token" page with the relay's permissions filled in
   worlds: Record<string, { code: string; uploaded_at: number | null; size: number | null; error: string | null }>;
   subscriptions: {
@@ -439,4 +439,105 @@ export async function sharingCall(method: "PUT" | "POST" | "DELETE", path: strin
     throw new Error(msg);
   }
   return res.json() as Promise<SharingStatus>;
+}
+
+// --- Exporting and importing breeding chains ---------------------------------------
+
+export interface ExportChain {
+  plan: BreedPlan;
+  query: string;
+  saved_at: string;
+  done: number[]; // steps already done when exported
+}
+
+export interface ChainFile {
+  format: string;
+  version: number;
+  app_version: string;
+  exported_at: string;
+  world: { id: string; name: string };
+  chains: ExportChain[];
+}
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) {
+    let msg = await res.text();
+    try {
+      const detail = (JSON.parse(msg) as { detail: unknown }).detail;
+      msg = typeof detail === "string" ? detail : "That didn't work. Check what you pasted.";
+    } catch {
+      /* plain text */
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+/** Builds the copy-paste code and JSON; with toFile, also asks where to save a .json file. */
+export const exportChains = (world: { id: string; name: string }, chains: ExportChain[], toFile: boolean) =>
+  postJson<{ code: string; json_text: string; file: string | null; cancelled: boolean }>("/api/chains/export", {
+    world,
+    chains,
+    to_file: toFile,
+  });
+
+/** Checks a pasted code or a file's text; nothing is saved until the chains are added. */
+export const importChains = (text: string) => postJson<ChainFile>("/api/chains/import", { text });
+
+// --- Team chains: chains shared by everyone in a shared world ----------------------
+
+export interface TeamTick {
+  done: boolean;
+  at: number;
+  by: string;
+  mine: boolean;
+}
+
+export interface TeamChain {
+  id: string;
+  mine: boolean;
+  owner: string;
+  plan: BreedPlan;
+  query: string;
+  saved_at: string;
+  baseline: Record<string, string[]>;
+  shared_at: number;
+  ticks: Record<string, TeamTick>;
+}
+
+export interface TeamState {
+  status: "off" | "connecting" | "ready" | "waiting_host" | "relay_outdated" | "error";
+  error?: string | null;
+  host?: boolean;
+  me?: { uid: string; name: string } | null;
+  members?: { name: string; me: boolean; updated: number }[];
+  chains?: TeamChain[];
+}
+
+export const useTeam = (worldId: string) =>
+  useQuery({
+    queryKey: ["team", worldId],
+    queryFn: () => get<TeamState>(`/api/worlds/${worldId}/team`),
+    refetchInterval: (q) => (q.state.data?.status === "connecting" ? 2_000 : 10_000),
+  });
+
+/** Calls a team endpoint and returns the new team state; throws with the server's message. */
+export async function teamCall(worldId: string, method: "PUT" | "POST" | "DELETE", path: string, body?: unknown): Promise<TeamState> {
+  const res = await fetch(`/api/worlds/${worldId}/team${path}`, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    let msg = await res.text();
+    try {
+      const detail = (JSON.parse(msg) as { detail: unknown }).detail;
+      msg = typeof detail === "string" ? detail : "That didn't work.";
+    } catch {
+      /* plain text */
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<TeamState>;
 }

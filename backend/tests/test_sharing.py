@@ -32,6 +32,7 @@ class FakeRelay:
 
     def install(self, monkeypatch):
         monkeypatch.setattr(sharing, "check_relay", lambda url, key=None: None)
+        monkeypatch.setattr(sharing, "_request", lambda *a, **k: (200, {}, b'{"version": 2}'))  # relay version check
         monkeypatch.setattr(sharing, "upload", self.upload)
         monkeypatch.setattr(sharing, "remote_version", lambda s: self.blobs.get(s.room, (None,))[0])
         monkeypatch.setattr(sharing, "download", lambda s: self.blobs[s.room])
