@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from palscribe import chain_io
 from palscribe.breeding.plan import BreedPlan, BreedRequest, to_plan
 from palscribe.breeding.solver import SolveOptions, solve
+from palscribe.breeding.supplies import Supplies, supplies, surgery_table
 from palscribe.gamedata import gamedata
 from palscribe.gamedata.encyclopedia import encyclopedia, parents
 from palscribe.history import Changes, History, SnapshotSummary
@@ -61,7 +62,7 @@ import sys as _sys
 _FROZEN = getattr(_sys, "frozen", False)
 app = FastAPI(
     title="PalScribe",
-    version="0.1.2",
+    version="0.1.3",
     lifespan=lifespan,
     docs_url=None if _FROZEN else "/docs",
     redoc_url=None,
@@ -228,7 +229,7 @@ def list_worlds() -> list[WorldSummary]:
     return [_summary(w) for w in all_worlds()]
 
 
-@app.get("/api/worlds/{world_id}", response_model=World, response_model_exclude={"pals", "eggs"})
+@app.get("/api/worlds/{world_id}", response_model=World, response_model_exclude={"pals", "eggs", "items"})
 def get_world(world_id: str) -> World:
     return _world(world_id)
 
@@ -331,6 +332,8 @@ def get_gamedata() -> dict:
                 "rank": p.rank,
                 "description": p.description,
                 "standard": p.standard,
+                "surgery_cost": p.surgery_cost,
+                "surgery_item": p.surgery_item,
             }
             for p in gd.passives.values()
         ],
@@ -363,11 +366,23 @@ def solve_breeding(world_id: str, req: BreedRequest) -> BreedPlan:
     pals = [p for p in world.pals if usable(p)]
     if req.include_eggs:
         pals += [e.hatchling for e in world.eggs if e.hatchling]
+    table = surgery_table(wanted, supplies(world, allowed, gd), gd) if req.use_surgery else None
     options = SolveOptions(
-        allow_wild=req.allow_wild, max_final_junk=req.max_final_junk, max_depth=req.max_depth
+        allow_wild=req.allow_wild, max_final_junk=req.max_final_junk, max_depth=req.max_depth,
+        use_reversers=req.use_reversers, surgery=table, max_gold=req.max_gold,
     )
     result = solve(pals, target.code, wanted, gd, options)
     return to_plan(result, target.code, wanted, gd)
+
+
+@app.get("/api/worlds/{world_id}/breeding/supplies", response_model=Supplies)
+def breeding_supplies(world_id: str, owners: str | None = None) -> Supplies:
+    """Gold, gender reversers and surgery implants the chosen players can use.
+
+    `owners`: comma-separated player uids; omitted = everyone's.
+    """
+    allowed = None if owners is None else {o.strip().lower() for o in owners.split(",") if o.strip()}
+    return supplies(_world(world_id), allowed, gamedata())
 
 
 @app.get("/api/events")

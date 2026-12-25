@@ -17,7 +17,7 @@ This was verified on 2026-12-18 by decoding a real multiplayer world (4 players,
 |---|---|
 | `CharacterContainerSaveData...Slots.RawData` | Which pal is in which party/box/base slot. We can work around it with each pal's own `SlotId`. |
 | `GroupSaveDataMap` | Guilds and players-to-guild mapping. |
-| `ItemContainerSaveData...Slots.RawData` | Inventory and chest contents. |
+| `ItemContainerSaveData...Slots.RawData` | Inventory and chest contents. **Decoded by us** (`model/items.py`), see "Items" below. |
 | `BaseCampSaveData` raw data | Base details. |
 | Egg entries in `DynamicItemSaveData` | Decoded as `unknown`, with the egg in `trailer`. See "Eggs" below. |
 
@@ -212,8 +212,16 @@ For example, the host has HP 23 / Stamina 22 / Attack 0 / Weight 17 / Capture 5 
 - `ArenaSoloClearCount`
 - `NPCTalkCountMap`
 
+## Items (verified 2026-12-25)
+- **Slot RawData (1.0):** `i32 slot index, i32 count, FString item id`, then 52 bytes (two GUIDs for the dynamic item, and more) in almost every slot; a few are longer. All 11,387 slots of a real save decode this way. Item ids are codes like `Money`, `PalGenderReverse`, `PalPassiveSkillChange_CraftSpeed_up2` (implant) and `PalPassiveSkillChange_Consumable_MoveSpeed_up_3` (disposable implant).
+- **Whose container:** `Players/<uid>.sav` `SaveData.InventoryInfo` holds `CommonContainerId` (inventory), `EssentialContainerId` (key items: permanent implants live here), `DropSlotContainerId`, `WeaponLoadOutContainerId`, `PlayerEquipArmorContainerId` and `FoodEquipContainerId`.
+- **Base buildings:** each `MapObjectSaveData` entry's `Model.RawData` has the base camp id at bytes 32..48 (`base_camp_id_belong_to`, zero outside bases), and its `ConcreteModel.ModuleMap` has an `EPalMapObjectConcreteModelModuleType::ItemContainer` module whose RawData starts with the container id. Buildings seen: `ItemChest_02/03/04`, `PalFoodBox`, `FishingPond2`, `CommonDropItem3D` and work benches.
+- **Guild chests:** `BelongInfo.GroupId` is set (it is zero for every other container).
+- **Not owned:** most containers (about 3,000 of 4,680) are unopened `TreasureBox*` chests and fishing spots in the world, with gold and even gender reversers inside. They are linked to map objects with no base and are ignored.
+- **Gold** is the `Money` item in a player's inventory.
+
 ## Gaps and open questions
-- **Egg location:** We don't yet know which chest, inventory or incubator holds each egg. That needs the item container slots, which aren't decoded.
+- **Egg location:** We don't yet know which chest, inventory or incubator holds each egg. The item slots are decoded now (see "Items"), but eggs are dynamic items and aren't matched to slots yet.
 - **Names:** Species, passive and move codes are internal names, so a display-name mapping is needed (Pal Calc `db.json`, Phase 3).
 - **Locations:** Pal location (party/box/base/dps) should be resolved from `SlotId` container GUIDs matched against player container ids and base worker containers.
 

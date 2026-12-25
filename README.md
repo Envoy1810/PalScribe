@@ -11,6 +11,7 @@ PalScribe only **reads** saves. It works on a copy of the files and never writes
   - Gives step-by-step chains with the odds per egg, the expected eggs, and which gender each bred pal needs.
   - Uses your pals, base workers, unhatched bred eggs and, optionally, wild catches.
   - Quick passive sets for common builds (worker, attacker, mount…), plus your own saved sets.
+  - **Gender reversers and the Pal Surgery Table:** optionally flip a pal's gender, or add passives at the table within a gold limit. PalScribe reads which implants, reversers and gold you have from the save.
   - Keep several chains active at once. The Chains tab shows each one's progress, and steps tick off by themselves when the result shows up in your save.
   - **Export and import** chains as a short code you can paste in chat, or as a `.json` file.
   - **Team chains:** in a shared world, tick **Share with team** on a chain and everyone with the world's share code sees it and can tick its steps. Each step shows who ticked it.

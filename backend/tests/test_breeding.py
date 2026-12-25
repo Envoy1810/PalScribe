@@ -66,6 +66,18 @@ def test_solve_combines_two_parents(gd):
     assert {p.pal.instance_id for p in plan.tree.parents} == {pals[0].instance_id, pals[1].instance_id}
 
 
+def test_no_passives_means_any_passives(gd):
+    # Quivern x Azurmane -> Orserk (a Palworld 1.1 recipe). Parents with passives always pass on
+    # at least one, so "exactly no passives" would be impossible; no passives means "just the pal".
+    pals = [pal("SkyDragon", "male", ["Stamina_Up_1"]), pal("BlueThunderHorse", "female", ["CoolTimeReduction_Up_2"])]
+    r = solve(pals, "ThunderDragonMan", [], gd)
+    assert r.found, r.reason
+    plan = to_plan(r, "ThunderDragonMan", [], gd)
+    assert len(plan.steps) == 1
+    assert plan.steps[0].probability == pytest.approx(1.0)
+    assert {p.pal.instance_id for p in plan.tree.parents} == {pals[0].instance_id, pals[1].instance_id}
+
+
 def test_plan_ids_unique_when_bred_pal_reused_with_other_gender(gd):
     from palscribe.breeding.solver import Node, SolveResult
 

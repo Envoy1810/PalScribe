@@ -34,7 +34,7 @@ MAX_CHAINS = 50
 MAX_NODES = 400  # pals in one chain's tree
 MAX_DEPTH = 40
 CODE_RE = re.compile(r"^[A-Za-z0-9_]{1,80}$")  # species, passive and move codes
-QUERY_KEYS = {"target", "p", "owner", "base", "wild", "eggs", "extra"}
+QUERY_KEYS = {"target", "p", "owner", "base", "wild", "eggs", "extra", "rev", "surgery", "gold"}
 
 
 class ChainIOError(ValueError):
@@ -226,6 +226,23 @@ def check_plan(plan: BreedPlan, gd: GameData) -> None:
             raise ChainIOError("A chain in the import doesn't hang together.")
         if not 0 < s.probability <= 1:
             raise ChainIOError("A chain in the import has impossible odds.")
+    if not 0 <= plan.reversers <= 64 or not 0 <= plan.reversers_if_needed <= 64:
+        raise ChainIOError("That isn't a PalScribe chains file.")
+    if plan.surgery:
+        if plan.surgery.pal_id not in ids:
+            raise ChainIOError("A chain in the import doesn't hang together.")
+        # Costs and implants come from our game data, not from the file.
+        fixed = []
+        for a in plan.surgery.add:
+            passive(a.code, True)
+            p = gd.find_passive(a.code)
+            if p is None or p.surgery_cost is None:
+                raise ChainIOError("A chain in the import uses surgery the table can't do.")
+            fixed.append(a.model_copy(update={
+                "gold": p.surgery_cost, "implant": p.surgery_item, "disposable": p.surgery_disposable,
+            }))
+        plan.surgery.add = fixed
+        plan.surgery.gold = sum(a.gold for a in fixed)
 
 
 def _check_codes(f: ChainFile, gd: GameData) -> None:

@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { teamCall, useEggs, usePals, useTeam, type TeamState, type World } from "../api";
-import { candidatePals, fromTeam, planNodes, stepStatus, useChains, type StepStatus, type StoredPlan } from "../planTracking";
-import { relativeTime, speciesLabel } from "../display";
+import { teamCall, useEggs, usePals, useTeam, type Pal, type TeamState, type World } from "../api";
+import { candidatePals, fromTeam, planNodes, stepStatus, surgeryDone, useChains, type StepStatus, type StoredPlan } from "../planTracking";
+import { passiveLabel, relativeTime, speciesLabel } from "../display";
 import { Card, cx, PassiveChip } from "../ui";
 import { PlanView } from "./BreedingPage";
 import { ExportDialog, ImportDialog } from "./ChainTransfer";
@@ -135,6 +135,7 @@ export function ChainsPage() {
             key={c.id}
             chain={c}
             status={status}
+            surgeryFound={surgeryDone(c, candidates)}
             worldId={world.id}
             expanded={open === c.id}
             onExpand={() => setOpen(open === c.id ? null : c.id)}
@@ -248,6 +249,7 @@ function TeamBar({
 function ChainRow({
   chain,
   status,
+  surgeryFound,
   worldId,
   expanded,
   onExpand,
@@ -259,6 +261,7 @@ function ChainRow({
 }: {
   chain: StoredPlan;
   status: Map<number, StepStatus>;
+  surgeryFound: Pal | null;
   worldId: string;
   expanded: boolean;
   onExpand: () => void;
@@ -270,8 +273,11 @@ function ChainRow({
 }) {
   const { plan } = chain;
   const steps = plan.steps;
-  const done = steps.filter((s) => status.get(s.number)?.done).length;
-  const finished = steps.length > 0 && done === steps.length;
+  // The surgery counts as one more step at the end.
+  const surgery = plan.surgery ? 1 : 0;
+  const total = steps.length + surgery;
+  const done = steps.filter((s) => status.get(s.number)?.done).length + (surgeryFound ? 1 : 0);
+  const finished = total > 0 && done === total;
   const next = steps.find((s) => !status.get(s.number)?.done);
   const nodes = useMemo(() => planNodes(plan), [plan]);
   const eggsLeft = steps.filter((s) => !status.get(s.number)?.done).reduce((t, s) => t + s.expected_eggs, 0);
@@ -290,17 +296,22 @@ function ChainRow({
         </div>
         <div className="min-w-40 flex-1">
           <div className="flex justify-between text-xs text-ink-400">
-            <span>{finished ? "All steps done" : `${done}/${steps.length} steps done`}</span>
+            <span>{finished ? "All steps done" : `${done}/${total} steps done`}</span>
             {!finished && <span>~{Math.round(eggsLeft * 10) / 10} eggs left</span>}
           </div>
           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink-800">
-            <div className="h-full bg-pal-500" style={{ width: `${steps.length ? (done / steps.length) * 100 : 100}%` }} />
+            <div className="h-full bg-pal-500" style={{ width: `${total ? (done / total) * 100 : 100}%` }} />
           </div>
           {next && (
             <div className="mt-2 text-xs text-ink-300">
               Next: step {next.number}, breed{" "}
               {next.parent_ids.map((id) => speciesLabel(nodes.get(id)!.species)).join(" × ")} for a{" "}
               {speciesLabel(next.child_species)}
+            </div>
+          )}
+          {!next && plan.surgery && !surgeryFound && (
+            <div className="mt-2 text-xs text-ink-300">
+              Next: surgery, add {plan.surgery.add.map((a) => passiveLabel(a.code)).join(", ")} ({plan.surgery.gold.toLocaleString()} gold)
             </div>
           )}
           <div className="mt-1 text-xs text-ink-600">
@@ -335,7 +346,7 @@ function ChainRow({
       </div>
       {expanded && (
         <div className="mt-4 border-t border-ink-800 pt-4">
-          <PlanView stored={chain} status={status} worldId={worldId} onToggle={onToggle} />
+          <PlanView stored={chain} status={status} surgeryFound={surgeryFound} worldId={worldId} onToggle={onToggle} />
         </div>
       )}
     </Card>

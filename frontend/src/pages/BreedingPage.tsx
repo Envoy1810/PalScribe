@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
-import { solveBreeding, useEggs, useGameData, usePals, type BreedPlan, type PlanPal, type World } from "../api";
-import { baselineFor, candidatePals, planNodes, stepStatus, useChains, type StepStatus, type StoredPlan } from "../planTracking";
+import { solveBreeding, useEggs, useGameData, usePals, useSupplies, type BreedPlan, type Pal, type PlanPal, type Supplies, type World } from "../api";
+import { baselineFor, candidatePals, planNodes, stepStatus, surgeryDone, useChains, type StepStatus, type StoredPlan } from "../planTracking";
 import { PassiveSets } from "../passiveSets";
 import { locationLabel, passiveInfo, passiveLabel, relativeTime, speciesInfo, speciesLabel } from "../display";
 import { Card, cx, ErrorBox, GenderIcon, PassiveChip, PassiveSearch, SectionTitle } from "../ui";
@@ -38,7 +38,13 @@ export function BreedingPage() {
     wild: params.get("wild") === "1",
     eggs: params.get("eggs") !== "0",
     extra: Number(params.get("extra") ?? 0),
+    reversers: params.get("rev") === "1",
+    surgery: params.get("surgery") === "1",
+    gold: params.get("gold"),
   };
+  const { data: supplies } = useSupplies(world.id, everyone ? null : owners);
+  const richest = Math.max(0, ...(supplies?.gold.map((g) => g.gold) ?? [0]));
+  const maxGold = form.gold !== null && form.gold !== "" && Number.isFinite(Number(form.gold)) ? Math.max(0, Math.floor(Number(form.gold))) : richest;
   const update = (changes: Record<string, string | string[] | null>) => {
     const next = new URLSearchParams(params);
     for (const [k, val] of Object.entries(changes)) {
@@ -59,6 +65,9 @@ export function BreedingPage() {
         allow_wild: form.wild,
         include_eggs: form.eggs,
         max_final_junk: form.extra,
+        use_reversers: form.reversers,
+        use_surgery: form.surgery,
+        max_gold: form.surgery ? maxGold : null,
       }),
     onSuccess: (plan) =>
       chains.addResult({
@@ -137,7 +146,9 @@ export function BreedingPage() {
             {form.passives.map((p) => (
               <PassiveChip key={p} code={p} active onClick={() => update({ p: form.passives.filter((x) => x !== p) })} />
             ))}
-            {form.passives.length === 0 && <span className="text-xs text-ink-600">None picked yet</span>}
+            {form.passives.length === 0 && (
+              <span className="self-center text-xs text-ink-600">None picked yet, so the result may have any passives.</span>
+            )}
           </div>
           <PassiveSearch
             inline
@@ -190,10 +201,23 @@ export function BreedingPage() {
           <Toggle checked={form.wild} onChange={(v) => update({ wild: v ? "1" : null })}>
             Allow catching wild pals
           </Toggle>
-          <Toggle checked={form.extra > 0} onChange={(v) => update({ extra: v ? "1" : null })}>
-            Accept one extra passive on the result
-          </Toggle>
+          {form.passives.length > 0 && (
+            <Toggle checked={form.extra > 0} onChange={(v) => update({ extra: v ? "1" : null })}>
+              Accept one extra passive on the result
+            </Toggle>
+          )}
         </Card>
+
+        <ItemsCard
+          supplies={supplies}
+          wanted={form.passives}
+          reversers={form.reversers}
+          surgery={form.surgery}
+          gold={maxGold}
+          goldSet={form.gold !== null}
+          richest={richest}
+          update={update}
+        />
 
         <button
           disabled={!canSolve}
@@ -221,6 +245,7 @@ export function BreedingPage() {
           <PlanView
             stored={stored}
             status={status}
+            surgeryFound={surgeryDone(stored, candidates)}
             worldId={world.id}
             onToggle={(step) => chains.toggleStep(stored.id, step)}
             header={
@@ -294,12 +319,114 @@ function SpeciesPicker({
   );
 }
 
-function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: string }) {
+function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
   return (
     <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-ink-300">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-pal-500" />
       {children}
     </label>
+  );
+}
+
+const fmtGold = (n: number) => n.toLocaleString();
+/** "PalPassiveSkillChange_Consumable_MoveSpeed_up_3" -> "Disposable Implant: Swift" */
+const implantLabel = (passive: string, disposable: boolean) => `${disposable ? "Disposable Implant" : "Implant"}: ${passiveLabel(passive)}`;
+
+/** Gender reversers and the Pal Surgery Table, with what the chosen players have in the save. */
+function ItemsCard({
+  supplies,
+  wanted,
+  reversers,
+  surgery,
+  gold,
+  goldSet,
+  richest,
+  update,
+}: {
+  supplies: Supplies | undefined;
+  wanted: string[];
+  reversers: boolean;
+  surgery: boolean;
+  gold: number;
+  goldSet: boolean;
+  richest: number;
+  update: (changes: Record<string, string | string[] | null>) => void;
+}) {
+  const owned = new Set((supplies?.implants ?? []).filter((i) => i.count > 0).map((i) => i.passive.toLowerCase()));
+  const rows = wanted.map((code) => {
+    const info = passiveInfo(code);
+    if (info?.surgery_cost == null) return { code, text: "can't be implanted, so it has to be bred", ok: false };
+    if (!info.surgery_item) return { code, text: `${fmtGold(info.surgery_cost)} gold`, ok: true };
+    const disposable = info.surgery_item.toLowerCase().includes("_consumable_");
+    if (!owned.has(code.toLowerCase())) return { code, text: `needs ${implantLabel(code, disposable)}, which you don't have`, ok: false };
+    return {
+      code,
+      text: disposable ? `uses up your ${implantLabel(code, true)}` : `${fmtGold(info.surgery_cost)} gold with your implant`,
+      ok: true,
+    };
+  });
+  const goldOwners = (supplies?.gold ?? []).filter((g) => g.gold > 0);
+  return (
+    <Card>
+      <SectionTitle>Items</SectionTitle>
+      <Toggle checked={reversers} onChange={(v) => update({ rev: v ? "1" : null })}>
+        <span>
+          Use gender reversers
+          {supplies && <span className="ml-1.5 text-xs text-ink-400">you have {supplies.reversers}</span>}
+        </span>
+      </Toggle>
+      <Toggle checked={surgery} onChange={(v) => update({ surgery: v ? "1" : null, gold: null })}>
+        Use the Pal Surgery Table
+      </Toggle>
+      {surgery && (
+        <div className="mt-2 space-y-2 border-l border-ink-800 pl-3 text-xs">
+          <label className="flex items-center gap-2 text-ink-300">
+            Spend at most
+            <input
+              type="number"
+              min={0}
+              step={10000}
+              value={gold}
+              onChange={(e) => update({ gold: e.target.value === "" ? "0" : e.target.value })}
+              className="num w-28 rounded-md border border-ink-700 bg-ink-850 px-2 py-1 text-right"
+            />
+            gold
+          </label>
+          <p className="text-ink-400">
+            {goldOwners.length
+              ? goldOwners.map((g) => `${g.name ?? "A player"} has ${fmtGold(g.gold)}`).join(", ")
+              : "No gold in the chosen players' inventories"}
+            {goldSet && gold !== richest && (
+              <>
+                {" · "}
+                <button onClick={() => update({ gold: null })} className="text-pal-400 hover:underline">
+                  use {fmtGold(richest)}
+                </button>
+              </>
+            )}
+          </p>
+          {rows.length > 0 ? (
+            <ul className="space-y-0.5">
+              {rows.map((r) => (
+                <li key={r.code} className={r.ok ? "text-ink-300" : "text-ink-600"}>
+                  <span className={r.ok ? "text-ink-100" : ""}>{passiveLabel(r.code)}</span>: {r.text}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-ink-600">Pick passives to see which the table can add.</p>
+          )}
+          {supplies && supplies.implants.length > 0 && (
+            <p className="text-ink-600">
+              Implants found:{" "}
+              {supplies.implants
+                .map((i) => `${passiveLabel(i.passive)}${i.disposable ? " (disposable)" : ""}${i.count > 1 ? ` ×${i.count}` : ""}`)
+                .join(", ")}
+            </p>
+          )}
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -361,12 +488,14 @@ const planFound = (s: StoredPlan) => s.plan.found && !!s.plan.tree;
 export function PlanView({
   stored,
   status,
+  surgeryFound,
   worldId,
   onToggle,
   header,
 }: {
   stored: StoredPlan;
   status: Map<number, StepStatus>;
+  surgeryFound?: Pal | null; // the finished pal, once the surgery is done
   worldId: string;
   onToggle: (step: number) => void;
   header?: React.ReactNode;
@@ -383,7 +512,8 @@ export function PlanView({
         <div className="font-semibold text-bad-400">No breeding path found</div>
         <div className="mt-1 text-sm text-ink-300">{plan.reason}</div>
         <div className="mt-2 text-xs text-ink-400">
-          Try allowing wild catches, including everyone's pals, or accepting an extra passive.
+          Try allowing wild catches, including everyone's pals, accepting an extra passive, or using gender reversers
+          or the Pal Surgery Table.
         </div>
       </Card>
       </div>
@@ -415,12 +545,26 @@ export function PlanView({
           <Metric label="Breeding steps" value={plan.steps.length} />
           <Metric label="Expected eggs" value={fmtEggs(plan.total_eggs ?? 0)} />
           <Metric label="Pals needed" value={starters.length} />
+          {plan.surgery && <Metric label="Surgery gold" value={fmtGold(plan.surgery.gold)} />}
           <div className="ml-auto text-right text-xs text-ink-600">
             searched {plan.stats.expanded?.toLocaleString()} candidates in {plan.stats.seconds}s
           </div>
         </div>
         {plan.steps.length === 0 && (
-          <div className="mt-3 text-sm text-pal-400">You already own this pal. No breeding needed.</div>
+          <div className="mt-3 text-sm text-pal-400">
+            {plan.surgery ? "You already own this pal: just the surgery below, no breeding." : "You already own this pal. No breeding needed."}
+          </div>
+        )}
+        {(plan.reversers ?? 0) + (plan.reversers_if_needed ?? 0) > 0 && (
+          <div className="mt-3 text-xs text-ink-300">
+            Uses{" "}
+            {plan.reversers ? `${plan.reversers} gender reverser${plan.reversers === 1 ? "" : "s"}` : ""}
+            {plan.reversers && plan.reversers_if_needed ? ", plus " : ""}
+            {plan.reversers_if_needed
+              ? `up to ${plan.reversers_if_needed} more if pals hatch with the wrong gender`
+              : ""}
+            .
+          </div>
         )}
       </Card>
 
@@ -457,6 +601,15 @@ export function PlanView({
                     )}
                     {st?.how === "later" && <span className="text-[11px] text-ink-400">covered by a later step</span>}
                     {st?.how === "manual" && st.by && <span className="text-[11px] text-ink-400">ticked by {st.by}</span>}
+                    {!isDone && st?.wrongGender && (
+                      <Link
+                        to={`/w/${worldId}/pals?pal=${st.wrongGender.instance_id}`}
+                        className="rounded bg-gold-400/15 px-1.5 py-0.5 text-[11px] text-gold-400 hover:underline"
+                        title="It has every passive this step needs. Flip its gender with a gender reverser and the step ticks off."
+                      >
+                        Found as {st.wrongGender.gender}: flip it with a gender reverser
+                      </Link>
+                    )}
                     <span className="ml-auto text-xs text-ink-400">
                       {fmtPct(s.probability)} per egg · ~{fmtEggs(s.expected_eggs)} eggs
                     </span>
@@ -478,6 +631,45 @@ export function PlanView({
               );
             })}
           </ol>
+        </Card>
+      )}
+
+      {plan.surgery && (
+        <Card className={cx(surgeryFound && "opacity-60")}>
+          <SectionTitle
+            right={
+              surgeryFound ? (
+                <Link to={`/w/${worldId}/pals?pal=${surgeryFound.instance_id}`} className="text-xs text-pal-400 hover:underline">
+                  Done: found in your save
+                </Link>
+              ) : (
+                <span className="text-xs text-ink-400">{fmtGold(plan.surgery.gold)} gold</span>
+              )
+            }
+          >
+            Surgery
+          </SectionTitle>
+          <p className="mb-2 text-xs text-ink-400">
+            {plan.steps.length ? `After the last step, take the ${speciesLabel(plan.target)}` : `Take your ${speciesLabel(plan.target)}`} to
+            a Pal Surgery Table and add:
+          </p>
+          <ul className="space-y-1.5 text-sm">
+            {plan.surgery.add.map((a) => (
+              <li key={a.code} className="flex flex-wrap items-center gap-2">
+                <PassiveChip code={a.code} />
+                <span className="text-xs text-ink-400">
+                  {a.gold ? `${fmtGold(a.gold)} gold` : "no gold"}
+                  {a.implant && ` · ${a.disposable ? "uses up" : "needs"} ${implantLabel(a.code, a.disposable)}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {plan.surgery.overwrite > 0 && (
+            <p className="mt-2 text-xs text-ink-400">
+              Put {plan.surgery.overwrite === 1 ? "it" : "them"} over {plan.surgery.overwrite} unwanted passive
+              {plan.surgery.overwrite === 1 ? "" : "s"}, so the result ends up with exactly the passives you asked for.
+            </p>
+          )}
         </Card>
       )}
 
@@ -536,6 +728,11 @@ function PalCard({
           <SphereIcon /> Catch
         </CornerBadge>
       )}
+      {node.reverser === "flip" && (
+        <CornerBadge className="bg-gold-400 text-ink-950" title="Flip its gender with a gender reverser before breeding">
+          Flip
+        </CornerBadge>
+      )}
       {pal?.location.kind === "egg" && (
         <CornerBadge className="bg-pal-500 text-ink-950" title="Still in an egg: hatch it first">
           Hatch
@@ -572,7 +769,14 @@ function PalCard({
         {node.kind === "bred" && !result && `From step ${stepOf.get(node.id)}`}
         {node.kind === "bred" && result && (node.junk ? `Keep a child with these passives and ${node.junk} other` : "Keep a child with exactly these passives")}
         {node.gender && node.kind !== "owned" &&
-          (node.gender_flexible ? ` · opposite gender to ${speciesLabel(node.gender_partner ?? "")}` : ` · must be ${node.gender}`)}
+          (node.gender_flexible
+            ? ` · opposite gender to ${speciesLabel(node.gender_partner ?? "")}`
+            : node.reverser === "if_needed"
+              ? ` · ${node.gender}, or flip it with a reverser`
+              : ` · must be ${node.gender}`)}
+        {node.reverser === "flip" && node.gender && (
+          <span className="text-gold-400"> · flip to {node.gender === "male" ? "female" : "male"} with a gender reverser</span>
+        )}
       </div>
       <div className="mt-1 flex flex-wrap gap-1">
         {node.passives.map((p) => (

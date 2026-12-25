@@ -95,7 +95,9 @@ export function candidatePals(pals: Pal[] | undefined, eggs: Egg[] | undefined):
 /** Does `pal` satisfy a plan node: same species, all its wanted passives, no more junk, right gender. */
 export function matchesNode(pal: Pal, node: PlanPal, wanted: string[]): boolean {
   if (pal.species.toLowerCase() !== node.species.toLowerCase()) return false;
-  if (node.gender && !node.gender_flexible && pal.gender && pal.gender !== node.gender) return false;
+  // A pal of the wrong gender still counts when the plan flips it with a gender reverser.
+  if (node.gender && !node.gender_flexible && node.reverser !== "if_needed" && pal.gender && pal.gender !== node.gender)
+    return false;
   const have = new Set(pal.passives.map((p) => p.toLowerCase()));
   if (!node.passives.every((p) => have.has(p.toLowerCase()))) return false;
   const wantedSet = new Set(wanted.map((w) => w.toLowerCase()));
@@ -186,6 +188,7 @@ export interface StepStatus {
   how: "save" | "manual" | "later" | null; // found in save, ticked, or a later step already done
   by?: string; // team chains: who ticked it
   found: Pal | null;
+  wrongGender?: Pal | null; // not done: a new result with every passive, but the other gender
 }
 
 /** Work out which steps are done. A done step makes every step feeding into it done too. */
@@ -201,7 +204,21 @@ export function stepStatus(stored: StoredPlan, pals: Pal[]): Map<number, StepSta
     if (fresh) status.set(s.number, { done: true, how: "save", found: fresh });
     else if (stored.manual.includes(s.number))
       status.set(s.number, { done: true, how: "manual", found: null, by: stored.tickedBy?.[s.number] });
-    else status.set(s.number, { done: false, how: null, found: null });
+    else {
+      // The right pal with the wrong gender: say so, since a gender reverser fixes it.
+      const child = nodes.get(s.child_id)!;
+      const flipped =
+        child.gender && !child.gender_flexible
+          ? pals.find(
+              (p) =>
+                !before.has(p.instance_id) &&
+                p.gender &&
+                p.gender !== child.gender &&
+                matchesNode({ ...p, gender: child.gender }, child, plan.passives),
+            ) ?? null
+          : null;
+      status.set(s.number, { done: false, how: null, found: null, wrongGender: flipped });
+    }
   }
   const markFeeders = (node: PlanPal) => {
     for (const parent of node.parents) {
@@ -212,6 +229,30 @@ export function stepStatus(stored: StoredPlan, pals: Pal[]): Map<number, StepSta
   };
   for (const s of plan.steps) if (status.get(s.number)!.done) markFeeders(nodes.get(s.child_id)!);
   return status;
+}
+
+/**
+ * The surgery at the end of a plan is done once a pal of the target species carries every
+ * wanted passive (with no more others than the surgery leaves). A pal that already matched
+ * when the plan was made (the last step's baseline) doesn't count.
+ */
+export function surgeryDone(stored: StoredPlan, pals: Pal[]): Pal | null {
+  const { plan } = stored;
+  if (!plan.surgery || !plan.tree) return null;
+  const tree = plan.tree;
+  const allowed = Math.max(0, tree.junk - plan.surgery.overwrite);
+  const last = plan.steps.find((s) => s.child_id === tree.id);
+  const before = new Set(last ? (stored.baseline[last.number] ?? []) : []);
+  const wanted = new Set(plan.passives.map((w) => w.toLowerCase()));
+  return (
+    pals.find((p) => {
+      if (p.species.toLowerCase() !== tree.species.toLowerCase()) return false;
+      if (tree.kind === "owned" ? p.instance_id !== tree.pal?.instance_id : before.has(p.instance_id)) return false;
+      const have = new Set(p.passives.map((x) => x.toLowerCase()));
+      if (![...wanted].every((w) => have.has(w))) return false;
+      return p.passives.filter((x) => !wanted.has(x.toLowerCase())).length <= allowed;
+    }) ?? null
+  );
 }
 
 /** A team chain as a chain this page can show and track. */

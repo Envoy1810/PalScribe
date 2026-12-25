@@ -23,6 +23,9 @@ class BreedRequest(BaseModel):
     include_eggs: bool = Field(True, description="treat unhatched bred eggs (with known passives) as owned pals")
     max_final_junk: int = Field(0, ge=0, le=3, description="extra unwanted passives allowed on the result")
     max_depth: int = Field(8, ge=1, le=12)
+    use_reversers: bool = Field(False, description="allow gender reversers to flip a pal's gender")
+    use_surgery: bool = Field(False, description="allow the Pal Surgery Table to add passives to the final pal")
+    max_gold: int | None = Field(None, ge=0, le=10**9, description="surgery budget; null = no limit")
 
 
 class PlanPal(BaseModel):
@@ -35,6 +38,11 @@ class PlanPal(BaseModel):
         description="True when this pal and its breeding partner just need opposite genders (either way round)",
     )
     gender_partner: str | None = Field(default=None, description="the partner's species when gender_flexible")
+    reverser: Literal["flip", "if_needed"] | None = Field(
+        default=None,
+        description="flip: this owned pal has the other gender, flip it with a gender reverser; "
+        "if_needed: flip it if it hatches (or is caught) with the wrong gender",
+    )
     passives: list[str] = Field(description="wanted passives this pal carries")
     junk: int = Field(description="number of unwanted passives")
     pal: Pal | None = None
@@ -55,6 +63,22 @@ class PlanStep(BaseModel):
     expected_eggs: float
 
 
+class SurgeryPassive(BaseModel):
+    code: str
+    gold: int
+    implant: str | None = Field(None, description="implant item id, or null when gold alone is enough")
+    disposable: bool = Field(False, description="the implant is used up")
+
+
+class SurgeryPlan(BaseModel):
+    """Pal Surgery Table work on the final pal, after the last breeding step."""
+
+    pal_id: int = Field(description="the plan pal (the tree's root) to operate on")
+    add: list[SurgeryPassive] = Field(max_length=4)
+    overwrite: int = Field(0, ge=0, le=4, description="unwanted passives the new ones replace")
+    gold: int = Field(ge=0)
+
+
 class BreedPlan(BaseModel):
     found: bool
     reason: str | None = None
@@ -63,6 +87,9 @@ class BreedPlan(BaseModel):
     total_eggs: float | None = None
     steps: list[PlanStep] = Field(default_factory=list)
     tree: PlanPal | None = None
+    surgery: SurgeryPlan | None = None
+    reversers: int = Field(0, description="gender reversers this plan surely uses")
+    reversers_if_needed: int = Field(0, description="more it may use, if bred or caught pals have the wrong gender")
     stats: dict = Field(default_factory=dict)
 
 
@@ -70,6 +97,7 @@ def to_plan(result: SolveResult, target: str, wanted: list[str], gd: GameData) -
     plan = BreedPlan(found=result.found, reason=result.reason, target=target, passives=wanted, stats=result.stats)
     if not result.tree:
         return plan
+    use_reversers = result.options.use_reversers
 
     # Keyed by (solver node, gender it must have): a bred pal reused with the other gender
     # is a separate pal, so it gets its own entry and id.
@@ -98,8 +126,15 @@ def to_plan(result: SolveResult, target: str, wanted: list[str], gd: GameData) -
             ):
                 parents[0] = parents[0].model_copy(update={"gender_flexible": True, "gender_partner": gd.species[b.species].code})
                 parents[1] = parents[1].model_copy(update={"gender_flexible": True, "gender_partner": gd.species[a.species].code})
+        reverser = None
+        if use_reversers and need_gender:
+            if n.kind == "owned" and n.gender and n.gender != need_gender:
+                reverser = "flip"
+            elif n.kind != "owned":
+                reverser = "if_needed"
         node = PlanPal(
             id=next(next_id),
+            reverser=reverser,
             kind=n.kind,  # type: ignore[arg-type]
             species=gd.species[n.species].code,
             gender=n.gender if n.kind == "owned" else need_gender,
@@ -130,4 +165,31 @@ def to_plan(result: SolveResult, target: str, wanted: list[str], gd: GameData) -
     plan.tree = walk(result.tree, None)
     plan.steps = steps
     plan.total_eggs = result.tree.cost
+
+    # A pair that just needs opposite genders (either way round) never needs a flip.
+    def tally(n: PlanPal, seen: set[int]) -> None:
+        if n.id in seen:
+            return
+        seen.add(n.id)
+        if n.reverser == "flip":
+            plan.reversers += 1
+        elif n.reverser == "if_needed" and not n.gender_flexible:
+            plan.reversers_if_needed += 1
+        for parent in n.parents:
+            tally(parent, seen)
+
+    tally(plan.tree, set())
+    if result.surgery:
+        add = []
+        for code in result.surgery:
+            p = gd.find_passive(code)
+            add.append(
+                SurgeryPassive(
+                    code=code,
+                    gold=(p.surgery_cost or 0) if p else 0,
+                    implant=p.surgery_item if p else None,
+                    disposable=p.surgery_disposable if p else False,
+                )
+            )
+        plan.surgery = SurgeryPlan(pal_id=plan.tree.id, add=add, overwrite=result.overwrite, gold=result.gold)
     return plan

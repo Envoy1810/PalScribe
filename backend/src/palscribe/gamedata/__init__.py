@@ -45,6 +45,13 @@ class Passive:
     standard: bool
     random_inherit: bool
     random_weight: int
+    surgery_cost: int | None = None  # gold at the Pal Surgery Table; None = can't be implanted
+    surgery_item: str | None = None  # implant item id, or None when gold alone is enough
+
+    @property
+    def surgery_disposable(self) -> bool:
+        """The implant is used up (Rainbow and World Tree passives); others are reusable key items."""
+        return bool(self.surgery_item and "_consumable_" in self.surgery_item.lower())
 
 
 class GameData:

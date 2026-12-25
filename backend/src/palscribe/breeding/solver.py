@@ -28,13 +28,24 @@ Approximations, as in Pal Calc:
   wanted passives and no more than n others, as in Pal Calc.
 - Reusing one bred pal in two branches is counted twice.
 - IVs are not considered.
+
+Gender reversers (`use_reversers`): a pal of the wrong gender can be flipped, so an owned
+pal of either gender fits and a bred pal never costs extra eggs for its gender. A flip
+costs `reverser_cost` (a fraction of an egg), so plans without flips win ties.
+
+Pal Surgery Table (`surgery`): passives listed there can be added to the final pal for
+gold (and an implant, which the caller has already checked). Any target pal whose
+missing passives can all be added within `max_gold` is a goal; the new passives fill
+empty slots first, then overwrite unwanted ones. As the search is cheapest-first, the
+first such goal has the fewest expected eggs. Like Pal Calc, surgery only happens on
+the final pal, never between breeding steps.
 """
 
 from __future__ import annotations
 
 import heapq
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import count
 
 import numpy as np
@@ -74,6 +85,10 @@ class SolveOptions:
     max_final_junk: int = 0
     time_limit: float = 30.0
     max_nodes: int = 40000
+    use_reversers: bool = False
+    reverser_cost: float = 0.05  # in eggs: a tie-breaker, so flips are used only when they help
+    surgery: dict[str, int] | None = None  # passive code -> gold, for passives the table can add
+    max_gold: int | None = None  # None: no limit
 
 
 @dataclass
@@ -82,17 +97,51 @@ class SolveResult:
     tree: Node | None
     reason: str | None = None
     stats: dict = field(default_factory=dict)
+    options: SolveOptions = field(default_factory=SolveOptions)
+    surgery: list[str] = field(default_factory=list)  # passives to add at the table, in order
+    overwrite: int = 0  # unwanted passives those surgeries replace
+    gold: int = 0
 
 
-def need(node: Node, gender: str, gd: GameData) -> float:
+@dataclass(frozen=True)
+class _Finish:
+    """Per wanted-passive mask: what surgery the final pal still needs (bit i = wanted[i])."""
+
+    ok: np.ndarray  # bool[16]: the missing passives can all be added within the budget
+    count: np.ndarray  # int[16]: how many passives surgery adds
+    gold: np.ndarray  # int[16]
+
+    @staticmethod
+    def build(wanted: list[str], opt: SolveOptions) -> _Finish:
+        full = (1 << len(wanted)) - 1
+        table = {k.lower(): g for k, g in (opt.surgery or {}).items()}
+        budget = INF if opt.max_gold is None else opt.max_gold
+        ok, cnt, gold = np.zeros(16, bool), np.zeros(16, np.int32), np.zeros(16, np.int64)
+        for m in range(full + 1):
+            missing = [w for i, w in enumerate(wanted) if not (m >> i) & 1]
+            costs = [table.get(w.lower()) for w in missing]
+            if all(c is not None for c in costs) and sum(costs) <= budget:  # type: ignore[arg-type]
+                ok[m], cnt[m], gold[m] = True, len(missing), sum(costs)  # type: ignore[arg-type]
+        return _Finish(ok, cnt, gold)
+
+    def junk_left(self, mask: int, junk: int) -> int:
+        """Unwanted passives left after surgery: new passives take empty slots, then replace junk."""
+        free = 4 - bin(mask).count("1") - junk
+        return junk - max(0, int(self.count[mask]) - free)
+
+
+def need(node: Node, gender: str, gd: GameData, opt: SolveOptions | None = None) -> float:
     """Cost of `node` when it must have `gender`."""
     if node.gender == gender:
         return node.cost
+    flip = opt.reverser_cost if opt and opt.use_reversers else None
     if node.gender is not None:
-        return INF
+        return INF if flip is None else node.cost + flip
     if node.kind == "owned":  # genderless/unknown: usable either way
         return node.cost
     p = gender_probability(gd.species[node.species].male_probability, gender)
+    if flip is not None:  # hatch or catch either gender; flip it if it's the wrong one
+        return node.cost + flip * (1 - p)
     if p <= 0:
         return INF
     if node.kind == "wild":
@@ -158,14 +207,14 @@ class _Arrays:
         self.cost_m = np.zeros(cap)  # cost when it must be male
         self.cost_f = np.zeros(cap)
 
-    def add(self, n: Node, gd: GameData) -> None:
+    def add(self, n: Node, gd: GameData, opt: SolveOptions) -> None:
         i = self.n
         self.species[i] = n.species
         self.mask[i] = n.mask
         self.junk[i] = n.junk
         self.depth[i] = n.depth
-        self.cost_m[i] = need(n, "male", gd)
-        self.cost_f[i] = need(n, "female", gd)
+        self.cost_m[i] = need(n, "male", gd, opt)
+        self.cost_f[i] = need(n, "female", gd, opt)
         self.n += 1
 
 
@@ -184,6 +233,11 @@ def solve(
     wanted = list(dict.fromkeys(w for w in wanted if w))
     if len(wanted) > 4:
         return SolveResult(False, None, "A pal can have at most 4 passives")
+    if not wanted:
+        # No passives asked for means "just this pal": any passives are fine. Read literally
+        # ("exactly none") it is impossible whenever the parents have passives, because a child
+        # always inherits at least one of them.
+        opt = replace(opt, max_final_junk=4)
     t = target_sp.index
     full = (1 << len(wanted)) - 1
     steps_list = gd.steps_to(t)
@@ -208,9 +262,13 @@ def solve(
                 f"{target_sp.name} can only be bred from two {target_sp.name}, and you have none to start from",
             )
         start = [n for n in start if n.species == t]
+    fin = _Finish.build(wanted, opt)
     held = 0
     for n in start:
         held |= n.mask
+    for i, w in enumerate(wanted):
+        if w.lower() in {k.lower() for k in (opt.surgery or {})}:
+            held |= 1 << i  # the table can add it, if the budget allows
     missing = [w for i, w in enumerate(wanted) if not held >> i & 1]
     if missing:
         names = ", ".join(gd.passive_name(m) for m in missing)
@@ -220,7 +278,7 @@ def solve(
         return SolveResult(False, None, f"{where} has: {names}{hint}")
 
     def is_goal(n: Node) -> bool:
-        return n.species == t and n.mask == full and n.junk <= opt.max_final_junk
+        return n.species == t and bool(fin.ok[n.mask]) and fin.junk_left(n.mask, n.junk) <= opt.max_final_junk
 
     # Best cost per "any gender" key (species, mask, junk); owned pals are kept apart.
     best_cost = np.full((n_species, 16, 5), INF)
@@ -260,7 +318,10 @@ def solve(
     goal_node: Node | None = None  # cheapest goal pushed so far (may not be popped yet)
     pairs = 0
     reason = None
-    max_j = max(opt.max_intermediate_junk, opt.max_final_junk)
+    # Target pals that surgery can finish may carry as many extra passives as it overwrites.
+    finish_limit = np.where(fin.ok, opt.max_final_junk + fin.count, -1)
+    finish_limit[full] = opt.max_final_junk if fin.ok[full] else -1
+    max_j = int(min(4, max(opt.max_intermediate_junk, finish_limit.max())))
 
     while heap:
         cost, _, _, x = heapq.heappop(heap)
@@ -281,7 +342,7 @@ def solve(
             reason = "Time limit reached"
             break
         n = arrays.n
-        arrays.add(x, gd)
+        arrays.add(x, gd, opt)
         done.append(x)
         if x.junk_set is not None:
             owned_done.append((n, x.junk_set))
@@ -298,7 +359,7 @@ def solve(
         steps_c = steps[cs]
         ok = (c >= 0) & (depth_c <= opt.max_depth) & (steps_c <= opt.max_depth - depth_c)
         # Gender assignment: x male + y female, or x female + y male.
-        xm, xf = need(x, "male", gd), need(x, "female", gd)
+        xm, xf = need(x, "male", gd, opt), need(x, "female", gd, opt)
         c1 = xm + arrays.cost_f[:n]
         c2 = xf + arrays.cost_m[:n]
         base = np.minimum(c1, c2)
@@ -313,13 +374,18 @@ def solve(
                 if js:
                     junk_pool[i] -= len(x.junk_set & js)
         jp = np.minimum(junk_pool, MAX_JUNK_POOL)
-        final = (cs == t) & (m == full)
+        goal_limit = np.where(cs == t, finish_limit[m], -1)
+        # A full target pal must meet the final limit; a partial one can also be a parent.
+        limit_all = np.where(
+            goal_limit < 0,
+            opt.max_intermediate_junk,
+            np.where(m == full, goal_limit, np.maximum(goal_limit, opt.max_intermediate_junk)),
+        )
         no_gain_y = (m == ymask) & (steps_c >= steps[ysp])
         no_gain_x = (m == x.mask) & (steps_c >= steps[x.species])
         for junk_out in range(max_j + 1):
-            limit = np.where(final, opt.max_final_junk, opt.max_intermediate_junk)
             p = pt[wn, jp, junk_out]
-            sel = ok & (junk_out <= limit) & (p > 0)
+            sel = ok & (junk_out <= limit_all) & (p > 0)
             sel &= ~(no_gain_y & (junk_out >= yjunk)) & ~(no_gain_x & (junk_out >= x.junk))
             with np.errstate(divide="ignore"):
                 cost_c = base + 1.0 / np.where(p > 0, p, 1.0)
@@ -347,13 +413,19 @@ def solve(
         "pairs": pairs,
     }
     if goal is None:
-        return SolveResult(False, None, reason or "No breeding path found within the limits", stats)
-    return SolveResult(True, goal, None, stats)
+        return SolveResult(False, None, reason or "No breeding path found within the limits", stats, opt)
+    add = [w for i, w in enumerate(wanted) if not (goal.mask >> i) & 1]
+    return SolveResult(
+        True, goal, None, stats, opt,
+        surgery=add,
+        overwrite=goal.junk - fin.junk_left(goal.mask, goal.junk),
+        gold=int(fin.gold[goal.mask]),
+    )
 
 
 def _pair_gendered(x: Node, y: Node, gd: GameData, opt: SolveOptions, push, steps) -> None:
     for gx, gy in (("male", "female"), ("female", "male")):
-        cx, cy = need(x, gx, gd), need(y, gy, gd)
+        cx, cy = need(x, gx, gd, opt), need(y, gy, gd, opt)
         if cx == INF or cy == INF:
             continue
         c = gd.breed(x.species, gx, y.species, gy)

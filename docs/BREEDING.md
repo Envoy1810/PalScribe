@@ -28,6 +28,8 @@ The parents' passives are pooled and deduplicated:
   - Per species, drop a node that another node dominates: a superset of its wanted passives, with no more junk and no higher cost.
 - **Junk is "at most".** A bred node with n junk means at most n. Its step succeeds on any egg with all its wanted passives and no more than n others, because a cleaner egg is at least as good. Pal Calc scores children the same way.
 - **Shared junk.** When both parents are owned, junk passives they share are pooled once. Bred pals' junk is assumed distinct.
+- **Gender reversers** (`use_reversers`). A pal of the wrong gender can be flipped: an owned pal of the other gender costs `reverser_cost` (0.05 eggs, a tie-breaker), and a bred or caught pal no longer pays `1/P(gender)`, only `reverser_cost × P(wrong gender)`. The plan marks owned pals to flip with `reverser: "flip"` (a "Flip" badge) and bred or caught ones with `"if_needed"`, and counts both (`reversers`, `reversers_if_needed`). Tracking accepts either gender for `if_needed` pals. Without reversers, a step whose result shows up with every passive but the wrong gender says so ("flip it with a gender reverser").
+- **Pal Surgery Table** (`surgery`, `max_gold`). The caller passes the wanted passives the table can add with what the chosen players own (`breeding/supplies.py`: gold-only passives always; implant passives only when the implant is in their key items or inventory, or in a base or guild chest). Any target pal whose missing passives can all be added within `max_gold` is a goal. New passives fill empty slots first, then overwrite unwanted ones, so a target child may carry that many more junk passives. The cheapest-first order makes the first such goal the one with the fewest expected eggs; gold is a limit, not a cost. Like Pal Calc, surgery happens only on the final pal, never between steps. Costs and implant ids come from Pal Calc's data (from the game's operating-table data): 13 passives at 10,000 gold, 6 at 50,000, 14 at 50,000 plus a reusable implant, 21 Rainbow/World Tree ones for a disposable implant and no gold. Lucky, Legend and the other breeding-only passives can't be implanted. The plan's `surgery` block lists each passive with its gold and implant; tracking marks it done when the target pal with every wanted passive shows up.
 - **Limits.** Intermediate pals may carry at most 1 junk passive. The result carries 0, or `max_final_junk`. Default depth is 8, time limit 30 s.
 
 The test case is one player's pals from a real save (681 pals, base workers included) with Solenne plus Artisan, Work Slave, Lucky and Serious. It takes about 4.5 s and gives a 4-step plan of about 45 expected eggs.
@@ -46,6 +48,7 @@ The test case is one player's pals from a real save (681 pals, base workers incl
 ## Not modelled yet
 - IVs
 - Breeding items: cakes, mutation
+- Surgery between breeding steps (only the final pal)
 - Farm time estimates
 - Reusing one bred pal in two branches (it is counted twice)
 
@@ -54,10 +57,12 @@ The test case is one player's pals from a real save (681 pals, base workers incl
 - **Same in both:**
   - species from the same breeding table
   - "at least as good" scoring of junk-tolerant children
-  - gender handled by scaling the last step by 1/P(gender)
+  - gender handled by scaling the last step by 1/P(gender), or by gender reversers when allowed
+  - surgery only on the final pal, under a gold limit
 - **Pal Calc does that PalScribe doesn't yet:**
   - It scores plans by time, not eggs: breeding time per egg, incubation by egg size, and parallel farms and incubators.
-  - It models IVs, Special Cakes, surgery and gender reversers.
+  - It models IVs and Special Cakes.
+- **PalScribe does that Pal Calc doesn't:** it reads which implants, reversers and gold you have from the save, instead of asking you to tick them.
   - Its wild pals may carry random passives and cost catch time.
   - It searches by breeding-step iterations with many result-pruning rules, rather than cheapest-first.
 - **Not done:** the full plan wasn't compared with the Pal Calc app on the same save. That needs the Windows app run by hand.

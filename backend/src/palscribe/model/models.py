@@ -103,6 +103,8 @@ class Player(BaseModel):
     paldeck: Paldeck = Paldeck()
     party_container_id: str | None = None
     palbox_container_id: str | None = None
+    inventory_container_id: str | None = None
+    key_items_container_id: str | None = None
     pal_count: int = 0
     last_online: datetime | None = None
 
@@ -115,6 +117,17 @@ class Egg(BaseModel):
     hatchling: Pal | None = Field(
         None, description="Full hatchling data, when the egg stores it (bred eggs); null for species-only eggs"
     )
+
+
+class ItemStack(BaseModel):
+    """How many of one item sit in one place the players own."""
+
+    item: str = Field(description="item id, e.g. Money, PalGenderReverse, PalPassiveSkillChange_CraftSpeed_up2")
+    count: int
+    place: Literal["inventory", "key_items", "base", "guild"]
+    player_uid: str | None = Field(None, description="inventory and key_items: whose")
+    base_id: str | None = None
+    building: str | None = Field(None, description="base: the building holding it, e.g. ItemChest_02")
 
 
 class WorldSummary(BaseModel):
@@ -134,3 +147,4 @@ class World(WorldSummary):
     pals: list[Pal] = []
     eggs: list[Egg] = []
     base_ids: list[str] = []
+    items: list[ItemStack] = []

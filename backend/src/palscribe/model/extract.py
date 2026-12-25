@@ -227,6 +227,10 @@ def player_from_saves(
     )
     player.party_container_id = v(sd.get("OtomoCharacterContainerId"))
     player.palbox_container_id = v(sd.get("PalStorageContainerId"))
+    inventory = v(sd.get("InventoryInfo")) or {}
+    if isinstance(inventory, dict):
+        player.inventory_container_id = v(inventory.get("CommonContainerId"))
+        player.key_items_container_id = v(inventory.get("EssentialContainerId"))
     player.last_online = ticks_to_datetime(v(sd.get("LastOnlineDateTime")))
     return player
 
@@ -315,6 +319,9 @@ def build_world(raw: RawWorld) -> World:
                 pals.append(pal)
 
     eggs = _eggs(wsd)
+    from .items import extract_items  # items imports this module
+
+    items = extract_items(wsd, players, base_ids)
 
     counts: dict[str, int] = {}
     for pal in pals:
@@ -336,6 +343,7 @@ def build_world(raw: RawWorld) -> World:
         players=players,
         pals=pals,
         base_ids=base_ids,
+        items=items,
     )
 
 

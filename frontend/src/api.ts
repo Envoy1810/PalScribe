@@ -135,6 +135,8 @@ export interface PassiveInfo {
   rank: number;
   description: string | null;
   standard: boolean;
+  surgery_cost: number | null; // gold at the Pal Surgery Table; null = can't be implanted
+  surgery_item: string | null; // implant item id, or null when gold alone is enough
 }
 
 export interface GameData {
@@ -153,6 +155,9 @@ export interface BreedRequest {
   include_eggs: boolean;
   max_final_junk: number;
   max_depth?: number;
+  use_reversers?: boolean;
+  use_surgery?: boolean;
+  max_gold?: number | null;
 }
 
 export interface PlanPal {
@@ -162,6 +167,7 @@ export interface PlanPal {
   gender: "male" | "female" | null;
   gender_flexible: boolean; // this pal and its partner just need opposite genders, either way round
   gender_partner: string | null;
+  reverser?: "flip" | "if_needed" | null; // flip: owned pal of the other gender; if_needed: flip it if it hatches wrong
   passives: string[];
   junk: number;
   pal: Pal | null;
@@ -190,8 +196,35 @@ export interface BreedPlan {
   total_eggs: number | null;
   steps: PlanStep[];
   tree: PlanPal | null;
+  surgery?: SurgeryPlan | null;
+  reversers?: number; // gender reversers it surely uses
+  reversers_if_needed?: number; // more it may use
   stats: Record<string, number>;
 }
+
+export interface SurgeryPlan {
+  pal_id: number; // the tree's root
+  add: { code: string; gold: number; implant: string | null; disposable: boolean }[];
+  overwrite: number; // unwanted passives the new ones replace
+  gold: number;
+}
+
+export interface Supplies {
+  gold: { uid: string; name: string | null; gold: number }[];
+  reversers: number;
+  implants: { item: string; passive: string; count: number; disposable: boolean; places: string[] }[];
+}
+
+/** Gold, gender reversers and surgery implants the chosen players can use (null owners = everyone). */
+export const useSupplies = (worldId: string, owners: string[] | null) =>
+  useQuery({
+    queryKey: ["supplies", worldId, owners?.join(",") ?? null],
+    queryFn: () =>
+      get<Supplies>(
+        `/api/worlds/${worldId}/breeding/supplies` + (owners ? `?owners=${encodeURIComponent(owners.join(","))}` : ""),
+      ),
+    staleTime: 30_000,
+  });
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path);

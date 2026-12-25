@@ -62,6 +62,11 @@ def main(src: Path) -> None:
                 "random_weight": s.get("RandomInheritanceWeight", 0),
             }
         )
+        if s.get("SupportsSurgery"):
+            # Pal Surgery Table: gold per surgery, and the implant it needs (None = gold only).
+            # Implant ids containing "_Consumable_" are disposable; the others are reusable key items.
+            passives[-1]["surgery_cost"] = s.get("SurgeryCost", 0)
+            passives[-1]["surgery_item"] = s.get("SurgeryRequiredItem")
 
     moves = [
         {
